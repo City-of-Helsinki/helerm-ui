@@ -2,7 +2,7 @@ import PropTypes from 'prop-types';
 import { Link } from 'react-router-dom';
 
 import './PreviewItem.scss';
-import { getDisplayLabelForAttribute } from '../../../utils/attributeHelper';
+import { getAttributeValueTexts, getDisplayLabelForAttribute } from '../../../utils/attributeHelper';
 import { TYPE_LABELS } from '../../../constants';
 
 const PreviewItem = ({ item, metadata, onClose }) => {
@@ -40,19 +40,9 @@ const PreviewItem = ({ item, metadata, onClose }) => {
             <strong>{attr.name}</strong>
           </div>
           <div>
-            {Array.isArray(attr.value)
-              ? attr.value
-                  .map((v) =>
-                    getDisplayLabelForAttribute({
-                      attributeValue: v,
-                      identifier: attr.key,
-                    }),
-                  )
-                  .join(', ')
-              : getDisplayLabelForAttribute({
-                  attributeValue: attr.value,
-                  identifier: attr.key,
-                })}
+            {getAttributeValueTexts(attr.value)
+              .map((text) => getDisplayLabelForAttribute({ attributeValue: text, identifier: attr.key }))
+              .join(', ')}
           </div>
         </div>
       ))}
