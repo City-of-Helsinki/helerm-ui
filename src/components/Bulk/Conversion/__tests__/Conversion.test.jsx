@@ -202,8 +202,8 @@ describe('<Conversion />', () => {
 
     renderComponent({ ...defaultProps, attributeTypes: testAttributeTypes });
 
-    const comboboxes = screen.getAllByRole('combobox');
-    fireEvent.keyDown(comboboxes[1], { key: 'ArrowDown' });
+    const fieldSelect = screen.getByText('Kenttä').closest('.col-xs-3').querySelector('input');
+    fireEvent.keyDown(fieldSelect, { key: 'ArrowDown' });
 
     expect(screen.getByText('Plain Field')).toBeInTheDocument();
     expect(screen.queryByText('System Field A')).not.toBeInTheDocument();
