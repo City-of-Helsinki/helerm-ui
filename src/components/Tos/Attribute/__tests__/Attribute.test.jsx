@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import Attribute from '../Attribute';
 
@@ -38,6 +39,22 @@ describe('<Attribute /> system field values', () => {
     renderAttribute('plain draft text');
 
     expect(screen.getByTestId('attribute-attribute-TestSystem-value')).toHaveTextContent('plain draft text');
+  });
+
+  it('does not enter edit mode or offer an input for a system field in edit state', async () => {
+    const updateAttribute = vi.fn();
+    renderAttribute([{ key: 'TST-0001', name: 'First system', logical_name: 'first' }], {
+      attributeTypes: { TestSystem: { isSystemField: true, values: [], multiIn: [] } },
+      documentState: 'edit',
+      updateAttribute,
+    });
+
+    await userEvent.click(screen.getByTestId('attribute-attribute-TestSystem-key'));
+
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('attribute-attribute-TestSystem-value')).toHaveTextContent('First system (TST-0001)');
+    expect(updateAttribute).not.toHaveBeenCalled();
   });
 
   it('shows systems in the non-editable basic view without "[object Object]"', () => {
