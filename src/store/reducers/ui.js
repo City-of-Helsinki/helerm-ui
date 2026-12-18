@@ -73,6 +73,8 @@ const processTypeList = (types, list) => {
   });
 };
 
+const isSystemFieldSchema = (schema) => schema?.type === 'array' && schema?.items?.type === 'object';
+
 const processAttributeTypes = (attributes, validationRules) => {
   const attributeTypeList = {};
 
@@ -110,6 +112,10 @@ const processAttributeTypes = (attributes, validationRules) => {
         }
       });
 
+      const isSystemField = Object.keys(validationRules).some((key) =>
+        isSystemFieldSchema(validationRules[key].properties[result.identifier]),
+      );
+
       const requiredMap = Object.keys(validationRules)
         .filter((key) => validationRules[key]?.allOf)
         .flatMap((key) => validationRules[key]?.allOf)
@@ -136,9 +142,7 @@ const processAttributeTypes = (attributes, validationRules) => {
         .filter((key) => validationRules[key].extra_validations)
         .filter((key) => validationRules[key].extra_validations?.allow_values_outside_choices)
         .filter((key) =>
-          validationRules[key].extra_validations?.allow_values_outside_choices?.includes(
-            result.identifier,
-          ),
+          validationRules[key].extra_validations?.allow_values_outside_choices?.includes(result.identifier),
         );
 
       attributeTypeList[result.identifier] = {
@@ -152,6 +156,7 @@ const processAttributeTypes = (attributes, validationRules) => {
         requiredIn,
         required,
         allowValuesOutsideChoicesIn,
+        isSystemField,
       };
     }
   });
