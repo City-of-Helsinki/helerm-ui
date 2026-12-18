@@ -33,5 +33,6 @@ yarn-error.log*
 report/
 test-results/
 
-# Copilot
+# Agents
 .agents
+openspec/

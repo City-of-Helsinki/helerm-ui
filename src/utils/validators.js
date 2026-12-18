@@ -45,7 +45,9 @@ const createValidateErrors = (type) => (obj, rules) => {
 
     const isAttributeAllowedInType = (rules[key].allowedIn ?? []).includes(type);
     const isValid =
-      rule.values.map(({ value }) => value).includes(obj.attributes[key]) || rule.values.length === 0;
+      rule.isSystemField ||
+      rule.values.map(({ value }) => value).includes(obj.attributes[key]) ||
+      rule.values.length === 0;
     const allowValuesOutsideChoices = (rule.allowValuesOutsideChoicesIn ?? []).includes(type);
 
     return (
@@ -94,6 +96,7 @@ const createValidateWarnings = (type) => (obj, rules) => {
       const allowOutsideValues = (rule.allowValuesOutsideChoicesIn ?? []).includes(type);
 
       if (
+        !rule.isSystemField &&
         attributeValue &&
         rule.values.length &&
         !isValueValidOption(attributeValue, rule.values) &&
