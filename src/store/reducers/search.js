@@ -12,7 +12,7 @@ import {
 } from '../../constants';
 import config from '../../config';
 import api from '../../utils/api';
-import { getAttributeDisplayText } from '../../utils/attributeValue';
+import { getAttributeDisplayText, getAttributeValueTexts } from '../../utils/attributeValue';
 
 export const initialState = {
   actions: [],
@@ -67,6 +67,20 @@ const getFacetHits = (facets) => {
   return [...new Set(ids)];
 };
 
+const addFacetOption = (attribute, itemId, value) => {
+  const index = findIndex(attribute.options, { value });
+  if (index >= 0) {
+    attribute.options[index].hits.push(itemId);
+  } else {
+    attribute.options.push({
+      hits: [itemId],
+      ref: toLower(value),
+      value,
+      selected: false,
+    });
+  }
+};
+
 const getFacetAttributesForType = (attributes, items, type) => {
   const typeAttributes = cloneDeep(filter(attributes, { type }));
   typeAttributes.forEach((attribute) => {
@@ -76,18 +90,12 @@ const getFacetAttributesForType = (attributes, items, type) => {
         Object.hasOwn(item.attributes, attribute.key) &&
         !isEmpty(item.attributes[attribute.key])
       ) {
-        const index = findIndex(attribute.options, {
-          value: item.attributes[attribute.key],
-        });
-        if (index >= 0) {
-          attribute.options[index].hits.push(item.id);
+        const value = item.attributes[attribute.key];
+        if (attribute.isSystemField) {
+          // One option per system, identified by its display text
+          new Set(getAttributeValueTexts(value)).forEach((text) => addFacetOption(attribute, item.id, text));
         } else {
-          attribute.options.push({
-            hits: [item.id],
-            ref: toLower(item.attributes[attribute.key]),
-            value: item.attributes[attribute.key],
-            selected: false,
-          });
+          addFacetOption(attribute, item.id, value);
         }
       }
     });
@@ -338,6 +346,7 @@ export const updateAttributeTypesThunk = createAsyncThunk(
             key,
             name: attr.name,
             type,
+            isSystemField: !!attr.isSystemField,
           });
         });
       }
