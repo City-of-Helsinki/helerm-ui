@@ -51,8 +51,10 @@ const Attribute = ({
     }
   };
 
+  const isSystemField = !!attributeTypes?.[attributeIndex]?.isSystemField;
+
   const changeState = (newState) => {
-    if (documentState === 'edit') {
+    if (documentState === 'edit' && !isSystemField) {
       setMode(newState);
     }
   };
@@ -275,7 +277,8 @@ const Attribute = ({
   );
 
   // In edit mode the value renders a form/select, which must not be nested inside a button.
-  if (mode === 'edit' || documentState !== 'edit') {
+  // System fields are read-only until the system picker exists, so they are never a button.
+  if (mode === 'edit' || documentState !== 'edit' || isSystemField) {
     return (
       <span data-testid={testId} className={wrapperClassName}>
         {wrapperContent}
