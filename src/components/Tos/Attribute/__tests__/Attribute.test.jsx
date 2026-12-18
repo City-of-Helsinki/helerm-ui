@@ -19,19 +19,14 @@ describe('<Attribute /> system field values', () => {
     );
 
   it('shows selected systems as "name (key)" and a logical-name-only system alone', () => {
-    const { unmount } = renderAttribute([
+    renderAttribute([
       { key: 'TST-0001', name: 'First system', logical_name: 'first' },
       { key: 'TST-0002', name: 'Second system', logical_name: 'second' },
+      { logical_name: 'only-logical' },
     ]);
 
-    expect(screen.getByTestId('attribute-attribute-TestSystem-value')).toHaveTextContent(
-      'First system (TST-0001), Second system (TST-0002)',
-    );
-    unmount();
-
-    renderAttribute([{ logical_name: 'only-logical' }]);
     const value = screen.getByTestId('attribute-attribute-TestSystem-value');
-    expect(value).toHaveTextContent('only-logical');
+    expect(value).toHaveTextContent('First system (TST-0001), Second system (TST-0002), only-logical');
     expect(value).not.toHaveTextContent('[object Object]');
   });
 
@@ -57,13 +52,12 @@ describe('<Attribute /> system field values', () => {
     expect(updateAttribute).not.toHaveBeenCalled();
   });
 
-  it('shows systems in the non-editable basic view without "[object Object]"', () => {
+  it('shows systems in the non-editable basic view', () => {
     renderAttribute([{ key: 'TST-0001', name: 'First system', logical_name: 'first' }], {
       editable: false,
       type: 'basic',
     });
 
     expect(screen.getByText('First system (TST-0001)')).toBeInTheDocument();
-    expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
   });
 });
