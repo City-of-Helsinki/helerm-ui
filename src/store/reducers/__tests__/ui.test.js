@@ -161,8 +161,43 @@ describe('(Redux Module) UI', () => {
         expect(store.getState().ui.attributeTypes.RetentionPeriod.required).toBe(true);
       });
 
+      it('marks system fields from the schema with names, levels and no defaultIn', async () => {
+        const schemasModule = await import('../../../utils/__mocks__/api/schemas.json');
+        const attributesModule = await import('../../../utils/__mocks__/api/attribute.json');
+
+        api.get
+          .mockResolvedValueOnce({ json: async () => schemasModule.default })
+          .mockResolvedValueOnce({ json: async () => attributesModule.default });
+
+        const store = createTestStore();
+        await store.dispatch(fetchAttributeTypesThunk());
+
+        const { attributeTypes } = store.getState().ui;
+        const allLevels = ['function', 'phase', 'action', 'record'];
+
+        expect(attributeTypes.RegistrationSystem).toMatchObject({
+          name: 'Rekisteröintijärjestelmä',
+          allowedIn: allLevels,
+          defaultIn: [],
+          isSystemField: true,
+        });
+        expect(attributeTypes.StorageSystem).toMatchObject({
+          name: 'Säilytysjärjestelmä',
+          allowedIn: allLevels,
+          defaultIn: [],
+          isSystemField: true,
+        });
+        expect(attributeTypes.ArchivingSystem).toMatchObject({
+          name: 'Arkistointijärjestelmä',
+          allowedIn: ['function', 'record'],
+          defaultIn: [],
+          isSystemField: true,
+        });
+        expect(attributeTypes.InformationSystem.isSystemField).toBe(false);
+        expect(attributeTypes.InformationSystem.defaultIn).toEqual(allLevels);
+      });
+
       it('sets error message with fallback text when rejected without an Error instance', async () => {
-         
         api.get.mockRejectedValueOnce('network down');
 
         const store = createTestStore();
@@ -205,7 +240,6 @@ describe('(Redux Module) UI', () => {
       });
 
       it('sets error message with fallback text when rejected without an Error instance', async () => {
-         
         api.get.mockRejectedValueOnce('network down');
 
         const store = createTestStore();
@@ -228,7 +262,13 @@ describe('(Redux Module) UI', () => {
       });
 
       it('templateByIdSelector finds a template by id', () => {
-        const state = { ..._initialState, templates: [{ id: 1, name: 'One' }, { id: 2, name: 'Two' }] };
+        const state = {
+          ..._initialState,
+          templates: [
+            { id: 1, name: 'One' },
+            { id: 2, name: 'Two' },
+          ],
+        };
         expect(templateByIdSelector({ ui: state }, 2)).toEqual({ id: 2, name: 'Two' });
       });
 
