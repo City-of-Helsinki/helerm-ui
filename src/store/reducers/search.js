@@ -1,14 +1,6 @@
 /* eslint-disable sonarjs/no-nested-functions */
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
-import {
-  cloneDeep,
-  every,
-  filter,
-  findIndex,
-  isEmpty,
-  toLower,
-  words,
-} from 'lodash';
+import { cloneDeep, every, filter, findIndex, isEmpty, toLower, words } from 'lodash';
 
 import {
   FACETED_SEARCH_DEFAULT_ATTRIBUTES,
@@ -20,6 +12,7 @@ import {
 } from '../../constants';
 import config from '../../config';
 import api from '../../utils/api';
+import { getAttributeDisplayText } from '../../utils/attributeValue';
 
 export const initialState = {
   actions: [],
@@ -762,9 +755,7 @@ const searchSlice = createSlice({
         if (!isEmpty(terms)) {
           const matchedAttributes = Object.keys(item.attributes || {}).reduce((acc, key) => {
             if (Object.hasOwn(item.attributes, key) && key !== 'name') {
-              const attrValue = Array.isArray(item.attributes[key])
-                ? item.attributes[key].join(', ')
-                : item.attributes[key];
+              const attrValue = getAttributeDisplayText(item.attributes[key]);
               const isHit = terms.some((term) => new RegExp(term, 'gi').test(attrValue));
               if (isHit) {
                 const value = terms.reduce(
