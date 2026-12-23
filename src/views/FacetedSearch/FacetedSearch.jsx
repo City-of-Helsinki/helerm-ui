@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import classnames from 'classnames';
 import { filter, isEmpty, orderBy, without } from 'lodash';
@@ -30,13 +30,18 @@ import {
   filterItemsThunk,
   searchItemsThunk,
   resetSuggestionsThunk,
+  resetSearchSession,
+  isSystemAttribute,
   toggleAttribute,
   toggleShowAllAttributeOptions,
   cancelClassificationFetch,
   classificationsSelector,
+  dataAuthenticatedSelector,
   exportItemsSelector,
   filteredAttributesSelector,
   isFetchingSelector,
+  isFilteringSelector,
+  filterErrorSelector,
   itemsSelector,
   metadataSelector,
   suggestionsSelector,
@@ -47,13 +52,18 @@ import useAuth from '../../hooks/useAuth';
 
 const FacetedSearch = () => {
   const dispatch = useDispatch();
-  const { getApiToken } = useAuth();
+  const { authenticated, getApiToken } = useAuth();
+  const previousAuthenticatedRef = useRef(authenticated);
+  const filterRequestRef = useRef(null);
 
   const attributeTypes = useSelector(attributeTypesSelector);
-  const attributes = useSelector(filteredAttributesSelector);
+  const filteredAttributes = useSelector(filteredAttributesSelector);
   const classifications = useSelector(classificationsSelector);
+  const dataAuthenticated = useSelector(dataAuthenticatedSelector);
   const exportItems = useSelector(exportItemsSelector);
   const isFetching = useSelector(isFetchingSelector);
+  const isFiltering = useSelector(isFilteringSelector);
+  const filterError = useSelector(filterErrorSelector);
   const items = useSelector(itemsSelector);
   const metadata = useSelector(metadataSelector);
   const suggestions = useSelector(suggestionsSelector);
@@ -70,22 +80,48 @@ const FacetedSearch = () => {
     record: [],
   });
 
-  const apiToken = useMemo(() => getApiToken(), [getApiToken]);
+  const apiToken = useMemo(() => (authenticated ? getApiToken() : null), [authenticated, getApiToken]);
+  const hasLoadedData =
+    !isEmpty(classifications) || !isEmpty(filteredAttributes) || !isEmpty(items) || !isEmpty(exportItems) || isFetching;
+  const authMatchesData = dataAuthenticated === authenticated || (dataAuthenticated === null && !hasLoadedData);
+  const visibleAttributes = authenticated
+    ? filteredAttributes
+    : filter(filteredAttributes, (attr) => !isSystemAttribute(attr));
+  const attributes = authMatchesData ? visibleAttributes : [];
 
   useEffect(() => {
     dispatch(setNavigationVisibility(false));
 
     return () => {
       dispatch(setNavigationVisibility(true));
+      filterRequestRef.current?.abort();
       dispatch(cancelClassificationFetch());
     };
   }, [dispatch]);
 
   useEffect(() => {
-    if (!isEmpty(attributeTypes) && !isFetching && isEmpty(classifications)) {
-      dispatch(fetchClassificationsThunk({ token: apiToken }));
+    if (previousAuthenticatedRef.current !== authenticated || !authMatchesData) {
+      previousAuthenticatedRef.current = authenticated;
+      filterRequestRef.current?.abort();
+      dispatch(resetSearchSession());
+      setFacetsOpen([]);
+      setPreviewItem(null);
+      setSearchTerm('');
+      setSelectedFacets({ action: [], classification: [], function: [], phase: [], record: [] });
     }
-  }, [dispatch, attributeTypes, isFetching, classifications, apiToken]);
+  }, [authenticated, authMatchesData, dispatch]);
+
+  useEffect(() => {
+    if (
+      authMatchesData &&
+      (!authenticated || apiToken) &&
+      !isEmpty(attributeTypes) &&
+      !isFetching &&
+      isEmpty(classifications)
+    ) {
+      dispatch(fetchClassificationsThunk({ token: apiToken, authenticated }));
+    }
+  }, [dispatch, attributeTypes, isFetching, classifications, apiToken, authenticated, authMatchesData]);
 
   const onToggleFacet = (type) => {
     setFacetsOpen((prevFacetsOpen) =>
@@ -98,7 +134,13 @@ const FacetedSearch = () => {
   };
 
   const onClickAllByType = (type) => {
-    dispatch(searchItemsThunk({ searchTerm, type, isSuggestionsOnly: false }));
+    filterRequestRef.current?.abort();
+    dispatch(searchItemsThunk({ searchTerm, type, isSuggestionsOnly: false, authenticated }));
+  };
+
+  const applyFacets = (facets) => {
+    filterRequestRef.current?.abort();
+    filterRequestRef.current = dispatch(filterItemsThunk({ selectedFacets: facets, token: apiToken, authenticated }));
   };
 
   const onClickAttribute = (attribute) => {
@@ -107,7 +149,7 @@ const FacetedSearch = () => {
 
   const onClickAttributeOption = (attribute, option) => {
     const { key, name, type } = attribute;
-    const { value, hits } = option;
+    const { value, hits, systemKey } = option;
     const facets = selectedFacets[type];
 
     if (facets) {
@@ -124,12 +166,14 @@ const FacetedSearch = () => {
                 name,
                 type,
                 value,
+                isSystemField: !!attribute.isSystemField,
+                systemKey,
               },
             ],
       };
 
       setSelectedFacets(updatedFacets);
-      dispatch(filterItemsThunk(updatedFacets));
+      applyFacets(updatedFacets);
     }
   };
 
@@ -138,6 +182,7 @@ const FacetedSearch = () => {
   };
 
   const onClickReset = () => {
+    filterRequestRef.current?.abort();
     setFacetsOpen([]);
     setPreviewItem(null);
     setSearchTerm('');
@@ -149,7 +194,7 @@ const FacetedSearch = () => {
       record: [],
     });
 
-    dispatch(searchItemsThunk({ searchTerm: '', isSuggestionsOnly: false }));
+    dispatch(searchItemsThunk({ searchTerm: '', isSuggestionsOnly: false, authenticated }));
   };
 
   const onClosePreview = () => {
@@ -169,7 +214,7 @@ const FacetedSearch = () => {
         };
 
         setSelectedFacets(updatedFacets);
-        dispatch(filterItemsThunk(updatedFacets));
+        applyFacets(updatedFacets);
       }
     }
   };
@@ -181,7 +226,7 @@ const FacetedSearch = () => {
     setSearchTerm(newSearchTerm);
 
     if (newSearchTerm.length >= suggestSize) {
-      dispatch(searchItemsThunk({ searchTerm: newSearchTerm, type: null, isSuggestionsOnly: true }));
+      dispatch(searchItemsThunk({ searchTerm: newSearchTerm, type: null, isSuggestionsOnly: true, authenticated }));
     } else {
       dispatch(resetSuggestionsThunk());
     }
@@ -192,6 +237,7 @@ const FacetedSearch = () => {
       event.preventDefault();
     }
 
+    filterRequestRef.current?.abort();
     setFacetsOpen([]);
     setPreviewItem(null);
     setSelectedFacets({
@@ -202,12 +248,13 @@ const FacetedSearch = () => {
       record: [],
     });
 
-    dispatch(searchItemsThunk({ searchTerm, type: null, isSuggestionsOnly: false }));
+    dispatch(searchItemsThunk({ searchTerm, type: null, isSuggestionsOnly: false, authenticated }));
   };
 
   const onSelectSuggestion = (type) => {
+    filterRequestRef.current?.abort();
     setFacetsOpen([type]);
-    dispatch(searchItemsThunk({ searchTerm, type, isSuggestionsOnly: false }));
+    dispatch(searchItemsThunk({ searchTerm, type, isSuggestionsOnly: false, authenticated }));
   };
 
   const isOptionSelected = (attribute, option) => {
@@ -255,6 +302,7 @@ const FacetedSearch = () => {
               })}
               key={`${attribute.type}-${attribute.key}-${option.value}`}
               aria-pressed={isOptionSelected(attribute, option)}
+              disabled={isFetching}
               onClick={() => onClickAttributeOption(attribute, option)}
             >
               <i className='fa-solid fa-check' />
@@ -413,9 +461,9 @@ const FacetedSearch = () => {
           </div>
           <Exporter
             attributeTypes={attributeTypes}
-            data={exportItems}
+            data={authMatchesData ? exportItems : []}
             className='pull-right'
-            isVisible={exportItems.length > 0}
+            isVisible={authMatchesData && exportItems.length > 0}
           />
         </div>
         <div className='faceted-search-field'>
@@ -427,7 +475,7 @@ const FacetedSearch = () => {
               onChange={onSearchInputChange}
               value={searchTerm}
             />
-            {!isEmpty(suggestions) && (
+            {authMatchesData && !isEmpty(suggestions) && (
               <FacetedSearchSuggestions onSelect={onSelectSuggestion} suggestions={suggestions} term={searchTerm} />
             )}
           </form>
@@ -451,15 +499,16 @@ const FacetedSearch = () => {
             </div>
           </div>
           <div className='faceted-search-list'>
-            {isFetching && (
+            {(isFetching || isFiltering) && (
               <div className='faceted-search-loader'>
                 <span className='fa-solid fa-2x fa-spinner fa-spin' />
               </div>
             )}
-            {renderSelectedFacets()}
+            {authMatchesData && filterError && <div role='alert'>{filterError}</div>}
+            {authMatchesData && renderSelectedFacets()}
             <FacetedSearchResults
               highlightedId={previewItem ? previewItem.id : null}
-              items={items}
+              items={authMatchesData ? items : []}
               metadata={metadata}
               onSelectItem={onClickItem}
             />
@@ -467,7 +516,7 @@ const FacetedSearch = () => {
         </div>
       </div>
       <div className='faceted-search-preview'>
-        {!!previewItem && (
+        {authMatchesData && !!previewItem && (
           <Sticky topOffset={-48} stickyClassName='faceted-search-preview-sticky'>
             <PreviewItem item={previewItem} metadata={metadata} onClose={onClosePreview} />
           </Sticky>

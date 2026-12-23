@@ -12,7 +12,7 @@ import {
 } from '../../constants';
 import config from '../../config';
 import api from '../../utils/api';
-import { getAttributeDisplayText, getAttributeValueTexts } from '../../utils/attributeValue';
+import { getAttributeDisplayText } from '../../utils/attributeValue';
 
 export const initialState = {
   actions: [],
@@ -20,14 +20,19 @@ export const initialState = {
   exportItems: [],
   metadata: {},
   classifications: [],
+  dataAuthenticated: null,
   filteredAttributes: [],
+  filterError: null,
+  filterRequestId: null,
   functions: [],
   headers: {},
   isFetching: false,
+  isFiltering: false,
   items: [],
   page: 1,
   phases: [],
   records: [],
+  searchTerm: '',
   suggestions: [],
   terms: [],
 };
@@ -44,39 +49,39 @@ const getFilteredHits = (filteredAttributes, type) => {
   return [...new Set(ids)];
 };
 
-const getFacetHits = (facets) => {
-  const byKeys = facets.reduce((acc, facet) => {
-    if (Object.hasOwn(acc, facet.key)) {
-      acc[facet.key].push(...facet.hits);
-    } else {
-      acc[facet.key] = [...facet.hits];
-    }
-    return acc;
-  }, {});
-  const ids = Object.keys(byKeys || {}).reduce((acc, key, index) => {
-    const hits = [];
-    if (Object.hasOwn(byKeys, key)) {
-      byKeys[key].forEach((hit) => {
-        if ((index === 0 && isEmpty(acc)) || acc.includes(hit)) {
-          hits.push(hit);
-        }
-      });
-    }
-    return hits;
-  }, []);
-  return [...new Set(ids)];
+export const isSystemAttribute = (attribute) => attribute.isSystemField || attribute.key === 'InformationSystem';
+
+const findFacetOptionIndex = (attribute, value, systemKey, searchText) => {
+  if (systemKey) {
+    return findIndex(attribute.options, { systemKey });
+  }
+  if (searchText) {
+    return attribute.options.findIndex((option) => !option.systemKey && option.value === value);
+  }
+  return findIndex(attribute.options, { value });
 };
 
-const addFacetOption = (attribute, itemId, value) => {
-  const index = findIndex(attribute.options, { value });
+const addFacetOption = (attribute, itemId, value, systemKey, searchText) => {
+  const index = findFacetOptionIndex(attribute, value, systemKey, searchText);
   if (index >= 0) {
-    attribute.options[index].hits.push(itemId);
+    if (!attribute.options[index].hits.includes(itemId)) {
+      attribute.options[index].hits.push(itemId);
+    }
+    if (searchText && !attribute.options[index].ref.includes(toLower(searchText))) {
+      attribute.options[index].ref += ` ${toLower(searchText)}`;
+    }
+    if (searchText) {
+      const current = attribute.options[index].searchRefs[itemId] || '';
+      attribute.options[index].searchRefs[itemId] = `${current} ${toLower(searchText)}`.trim();
+    }
   } else {
     attribute.options.push({
       hits: [itemId],
-      ref: toLower(value),
+      ref: toLower(searchText || value),
       value,
       selected: false,
+      ...(systemKey ? { systemKey } : {}),
+      ...(searchText ? { searchRefs: { [itemId]: toLower(searchText) } } : {}),
     });
   }
 };
@@ -92,8 +97,17 @@ const getFacetAttributesForType = (attributes, items, type) => {
       ) {
         const value = item.attributes[attribute.key];
         if (attribute.isSystemField) {
-          // One option per system, identified by its display text
-          new Set(getAttributeValueTexts(value)).forEach((text) => addFacetOption(attribute, item.id, text));
+          (Array.isArray(value) ? value : [value]).forEach((system) => {
+            const text = getAttributeDisplayText(system);
+            if (text) {
+              const systemKey = typeof system === 'object' && system !== null ? system.key : undefined;
+              const searchText =
+                typeof system === 'object' && system !== null
+                  ? [text, system.name, system.logical_name, system.key].filter(Boolean).join(' ')
+                  : text;
+              addFacetOption(attribute, item.id, text, systemKey, searchText);
+            }
+          });
         } else {
           addFacetOption(attribute, item.id, value);
         }
@@ -109,13 +123,17 @@ const getSearchTermsFilteredAttributes = (searchTerm, attributes, andTerms, orTe
   }
 
   return attributes.reduce((acc, attr) => {
-    const options = filter(
-      attr.options,
-      (option) =>
-        (isEmpty(andTerms) || every(andTerms, (st) => option.ref.includes(st))) &&
-        (isEmpty(orTerms) || orTerms.some((st) => option.ref.includes(st))) &&
-        (isEmpty(notTerms) || every(notTerms, (st) => !option.ref.includes(st))),
-    );
+    const matches = (ref) =>
+      (isEmpty(andTerms) || every(andTerms, (st) => ref.includes(st))) &&
+      (isEmpty(orTerms) || orTerms.some((st) => ref.includes(st))) &&
+      (isEmpty(notTerms) || every(notTerms, (st) => !ref.includes(st)));
+    const options = attr.options.flatMap((option) => {
+      if (option.searchRefs) {
+        const hits = option.hits.filter((id) => matches(option.searchRefs[id]));
+        return hits.length ? [{ ...option, hits }] : [];
+      }
+      return matches(option.ref) ? [option] : [];
+    });
 
     if (!isEmpty(options)) {
       acc.push({ ...attr, options, open: false, showAll: false });
@@ -183,26 +201,17 @@ let isFetchingClassifications = false;
 let currentAbortController = null;
 let paginationCompletedSuccessfully = false;
 let currentSessionId = null;
+let sessionCounter = 0;
 let activePaginationPages = new Set();
 
-const shouldCancelFetch = (sessionId) => {
-  if (currentAbortController?.signal.aborted || (currentSessionId && currentSessionId !== sessionId)) {
-    // Clean up if this is an old session
-    if (sessionId !== currentSessionId) {
-      isFetchingClassifications = false;
-      activePaginationPages.clear();
-    }
-    return true;
-  }
-  return false;
-};
+const shouldCancelFetch = (sessionId) => !!currentAbortController?.signal.aborted || currentSessionId !== sessionId;
 
-const initializeFetch = (page, dispatch, sessionId) => {
+const initializeFetch = (page, dispatch, sessionId, authenticated) => {
   if (page === 1) {
     isFetchingClassifications = true;
     currentSessionId = sessionId;
     activePaginationPages.clear();
-    dispatch(requestClassifications());
+    dispatch(requestClassifications(authenticated));
   }
   activePaginationPages.add(page);
 };
@@ -215,13 +224,11 @@ const finalizeFetch = (page, dispatch) => {
 };
 
 const handleFetchError = (page, dispatch, error, sessionId) => {
-  // Clean up state for any error in the current session
-  if (sessionId === currentSessionId) {
-    isFetchingClassifications = false;
-    activePaginationPages.clear();
-  } else {
-    activePaginationPages.delete(page);
+  if (sessionId !== currentSessionId) {
+    return { cancelled: true, reason: 'stale-session' };
   }
+  isFetchingClassifications = false;
+  activePaginationPages.clear();
   dispatch(classificationsError());
   return { error: error instanceof Error ? error.message : 'Failed to fetch classifications' };
 };
@@ -253,7 +260,7 @@ const validateSessionForFetch = (page, sessionId) => {
   return !(!currentAbortController || currentAbortController.signal.aborted || currentSessionId !== sessionId);
 };
 
-const handleSuccessfulFetch = async (json, page, token, dispatch, sessionId) => {
+const handleSuccessfulFetch = async (json, page, token, dispatch, sessionId, authenticated) => {
   dispatch(receiveClassifications({ items: json.results, page }));
   activePaginationPages.delete(page);
 
@@ -262,7 +269,7 @@ const handleSuccessfulFetch = async (json, page, token, dispatch, sessionId) => 
     const nextPage = page + 1;
     // Prevent duplicate requests for the same page
     if (!activePaginationPages.has(nextPage)) {
-      return dispatch(fetchClassificationsThunk({ page: nextPage, token, sessionId }));
+      return dispatch(fetchClassificationsThunk({ page: nextPage, token, sessionId, authenticated }));
     }
   }
 
@@ -272,10 +279,10 @@ const handleSuccessfulFetch = async (json, page, token, dispatch, sessionId) => 
 
 export const fetchClassificationsThunk = createAsyncThunk(
   'search/fetchClassifications',
-  async ({ page = 1, token = null, sessionId = null } = {}, { dispatch, getState }) => {
+  async ({ page = 1, token = null, sessionId = null, authenticated = null } = {}, { dispatch, getState }) => {
     const isInitialPage = page === 1;
     // Generate session ID for new searches
-    const currentSession = sessionId || (isInitialPage ? Date.now().toString() : currentSessionId);
+    const currentSession = sessionId || (isInitialPage ? String(++sessionCounter) : currentSessionId);
 
     // Prevent duplicate requests for the same page in the same session
     if (activePaginationPages.has(page) && currentSession === currentSessionId) {
@@ -295,7 +302,7 @@ export const fetchClassificationsThunk = createAsyncThunk(
     }
 
     try {
-      initializeFetch(page, dispatch, currentSession);
+      initializeFetch(page, dispatch, currentSession, authenticated);
 
       const pageSize = config.SEARCH_PAGE_SIZE;
 
@@ -328,7 +335,7 @@ export const fetchClassificationsThunk = createAsyncThunk(
         return { cancelled: true, reason: 'aborted-after-api' };
       }
 
-      return await handleSuccessfulFetch(json, page, token, dispatch, currentSession);
+      return await handleSuccessfulFetch(json, page, token, dispatch, currentSession, authenticated);
     } catch (error) {
       return handleFetchError(page, dispatch, error, currentSession);
     }
@@ -386,12 +393,19 @@ export const updateAttributeTypesThunk = createAsyncThunk(
 
 export const searchItemsThunk = createAsyncThunk(
   'search/searchItems',
-  async ({ searchTerm, type, isSuggestionsOnly = false }, { dispatch, getState }) => {
+  async ({ searchTerm, type, isSuggestionsOnly = false, authenticated = false }, { dispatch, getState }) => {
     const { attributes } = getState().search;
     const parsed = parseTerms(searchTerm);
     const { andTerms, notTerms, orTerms } = parsed;
 
-    const filteredAttributes = getSearchTermsFilteredAttributes(searchTerm, attributes, andTerms, orTerms, notTerms);
+    const visibleAttributes = authenticated ? attributes : attributes.filter((attr) => !isSystemAttribute(attr));
+    const filteredAttributes = getSearchTermsFilteredAttributes(
+      searchTerm,
+      visibleAttributes,
+      andTerms,
+      orTerms,
+      notTerms,
+    );
 
     const classifications = getFilteredHits(filteredAttributes, TYPE_CLASSIFICATION);
 
@@ -428,6 +442,7 @@ export const searchItemsThunk = createAsyncThunk(
       return { suggestions };
     }
 
+    dispatch(cancelFacetFiltering());
     dispatch(
       searchItemsAction({
         classifications: !type || type === TYPE_CLASSIFICATION ? classifications : [],
@@ -444,6 +459,8 @@ export const searchItemsThunk = createAsyncThunk(
             ? records
             : [],
         suggestions: [],
+        searchTerm,
+        authenticated,
         terms: [...andTerms, ...orTerms],
       }),
     );
@@ -459,71 +476,127 @@ export const searchItemsThunk = createAsyncThunk(
   },
 );
 
+const facetTypes = [TYPE_CLASSIFICATION, TYPE_FUNCTION, TYPE_PHASE, TYPE_ACTION, TYPE_RECORD];
+const resultKeys = ['classifications', 'functions', 'phases', 'actions', 'records'];
+const normalizeId = (id) => id.replaceAll('-', '').toLowerCase();
+
+const buildFacetFilters = (selectedFacets, authenticated) =>
+  facetTypes.flatMap((type) =>
+    (selectedFacets[type] || []).reduce((groups, facet) => {
+      if (!authenticated && isSystemAttribute(facet)) {
+        return groups;
+      }
+      if (facet.isSystemField && (typeof facet.systemKey !== 'string' || !facet.systemKey)) {
+        throw new Error('Järjestelmäsuodattimelta puuttuu järjestelmätunnus.');
+      }
+      if (!facet.isSystemField && facet.value === undefined) {
+        throw new Error('Suodattimelta puuttuu arvo.');
+      }
+      const builtIn = FACETED_SEARCH_DEFAULT_ATTRIBUTES.some(
+        (attribute) => attribute.type === type && attribute.key === facet.key,
+      );
+      const suffix = facet.isSystemField ? '+key' : '';
+      const field = builtIn ? facet.key : `${type}_${facet.key.replaceAll('.', '+')}${suffix}`;
+      const group = groups.find((candidate) => candidate.field === field);
+      const value = facet.isSystemField ? facet.systemKey : facet.value;
+      if (group) {
+        group.values.push(value);
+      } else {
+        groups.push({ type, field, values: [value] });
+      }
+      return groups;
+    }, []),
+  );
+
+const validateFacetResponse = (data, deepestType) => {
+  if (
+    !data ||
+    data.facet_filter_contract !== 1 ||
+    !Array.isArray(data.results) ||
+    !(data.next === null || (typeof data.next === 'string' && data.next.length > 0)) ||
+    data.results.some((item) => !item || typeof item.id !== 'string' || !item.id || item.type !== deepestType)
+  ) {
+    throw new Error('Palvelin ei tue odotettua suodatusrajapintaa.');
+  }
+};
+
+const getNextFacetPage = (next, seenPages) => {
+  if (next === null) {
+    return null;
+  }
+  const pageValue = new URL(next, 'http://localhost').searchParams.get('page');
+  const page = Number(pageValue);
+  if (!pageValue || !Number.isSafeInteger(page) || page < 1 || seenPages.has(page)) {
+    throw new Error('Palvelimen suodatustulosten sivutus on virheellinen.');
+  }
+  seenPages.add(page);
+  return page;
+};
+
 export const filterItemsThunk = createAsyncThunk(
   'search/filterItems',
-  async (selectedFacets, { dispatch, getState }) => {
-    if (
-      !isEmpty(selectedFacets[TYPE_CLASSIFICATION]) ||
-      !isEmpty(selectedFacets[TYPE_FUNCTION]) ||
-      !isEmpty(selectedFacets[TYPE_PHASE]) ||
-      !isEmpty(selectedFacets[TYPE_ACTION]) ||
-      !isEmpty(selectedFacets[TYPE_RECORD])
-    ) {
-      const classifications = getFacetHits(selectedFacets[TYPE_CLASSIFICATION]);
-      const functions = getFacetHits(selectedFacets[TYPE_FUNCTION]);
-      const phases = getFacetHits(selectedFacets[TYPE_PHASE]);
-      const actions = getFacetHits(selectedFacets[TYPE_ACTION]);
-      const records = getFacetHits(selectedFacets[TYPE_RECORD]);
-
-      dispatch(
-        searchItemsAction({
-          classifications,
-          functions,
-          phases,
-          actions,
-          records,
-        }),
-      );
-      return {
-        classifications,
-        functions,
-        phases,
-        actions,
-        records,
-      };
+  async ({ selectedFacets, token, authenticated = false }, { dispatch, getState, requestId, signal }) => {
+    const filters = buildFacetFilters(selectedFacets, authenticated);
+    if (!filters.length) {
+      const { filteredAttributes } = getState().search;
+      const visibleAttributes = authenticated
+        ? filteredAttributes
+        : filteredAttributes.filter((attr) => !isSystemAttribute(attr));
+      const hits = resultKeys.map((_, index) => getFilteredHits(visibleAttributes, facetTypes[index]));
+      const first = hits.findIndex((ids) => ids.length > 0);
+      const result = Object.fromEntries(resultKeys.map((key, index) => [key, index === first ? hits[index] : []]));
+      dispatch(searchItemsAction({ ...result, authenticated }));
+      return result;
     }
 
-    const { filteredAttributes } = getState().search;
-    const classifications = getFilteredHits(filteredAttributes, TYPE_CLASSIFICATION);
-    const functions = isEmpty(classifications) ? getFilteredHits(filteredAttributes, TYPE_FUNCTION) : [];
-    const phases =
-      isEmpty(classifications) && isEmpty(functions) ? getFilteredHits(filteredAttributes, TYPE_PHASE) : [];
-    const actions =
-      isEmpty(classifications) && isEmpty(functions) && isEmpty(phases)
-        ? getFilteredHits(filteredAttributes, TYPE_ACTION)
-        : [];
-    const records =
-      isEmpty(classifications) && isEmpty(functions) && isEmpty(phases) && isEmpty(actions)
-        ? getFilteredHits(filteredAttributes, TYPE_RECORD)
-        : [];
+    const ids = new Set();
+    const seenPages = new Set([1]);
+    const deepestType = Math.max(...filters.map((facet) => facetTypes.indexOf(facet.type))) + 1;
+    let page = 1;
+    do {
+      if (signal.aborted || getState().search.filterRequestId !== requestId) {
+        throw new Error('Suodatus peruttiin.');
+      }
+      const response = await api.get(
+        'all-search',
+        { facet_filters: encodeURIComponent(JSON.stringify({ filters })), page },
+        { signal },
+        token,
+      );
+      if (!response.ok) {
+        throw new Error(`Suodatus epäonnistui (HTTP ${response.status}).`);
+      }
+      const data = await response.json();
+      if (signal.aborted || getState().search.filterRequestId !== requestId) {
+        throw new Error('Suodatus peruttiin.');
+      }
+      validateFacetResponse(data, deepestType);
+      data.results.forEach((item) => ids.add(normalizeId(item.id)));
+      page = getNextFacetPage(data.next, seenPages);
+    } while (page !== null);
 
-    dispatch(
-      searchItemsAction({
-        classifications,
-        functions,
-        phases,
-        actions,
-        records,
-      }),
+    const search = getState().search;
+    const textHits = search.searchTerm
+      ? new Set(facetTypes.flatMap((type) => getFilteredHits(search.filteredAttributes, type)))
+      : null;
+    const result = Object.fromEntries(
+      resultKeys.map((key, index) => [
+        key,
+        index + 1 === deepestType
+          ? search[key]
+              .filter(
+                (item) =>
+                  ids.has(normalizeId(item.id)) &&
+                  (!textHits || textHits.has(item.id) || (item.parents || []).some((id) => textHits.has(id))),
+              )
+              .map((item) => item.id)
+          : [],
+      ]),
     );
-
-    return {
-      classifications,
-      functions,
-      phases,
-      actions,
-      records,
-    };
+    if (search.filterRequestId === requestId) {
+      dispatch(searchItemsAction({ ...result, serverFiltered: true, authenticated }));
+    }
+    return result;
   },
 );
 
@@ -535,6 +608,22 @@ const searchSlice = createSlice({
   name: 'search',
   initialState,
   reducers: {
+    resetSearchSession: () => {
+      if (currentAbortController) {
+        currentAbortController.abort();
+      }
+      currentAbortController = null;
+      currentSessionId = null;
+      isFetchingClassifications = false;
+      paginationCompletedSuccessfully = false;
+      activePaginationPages.clear();
+      return initialState;
+    },
+    cancelFacetFiltering: (state) => {
+      state.filterRequestId = null;
+      state.filterError = null;
+      state.isFiltering = false;
+    },
     classificationsError: (state) => {
       state.isFetching = false;
       state.items = [];
@@ -542,8 +631,9 @@ const searchSlice = createSlice({
     classificationsReady: (state) => {
       state.isFetching = false;
     },
-    requestClassifications: (state) => {
+    requestClassifications: (state, action) => {
       state.isFetching = true;
+      state.dataAuthenticated = action.payload ?? null;
     },
     cancelClassificationFetch: (state) => {
       // The actual cancellation is handled by aborting the module-level controller
@@ -711,6 +801,14 @@ const searchSlice = createSlice({
       const { classifications, functions, phases, actions, records } = state;
       const { filteredAttributes } = action.payload;
       const terms = action.payload.terms || state.terms;
+      const hiddenKeys =
+        action.payload.authenticated === false
+          ? new Set(state.attributes.filter(isSystemAttribute).map((attribute) => attribute.key))
+          : new Set();
+      if (action.payload.authenticated === false) {
+        hiddenKeys.add('InformationSystem');
+      }
+      state.searchTerm = action.payload.searchTerm ?? state.searchTerm;
 
       if (
         isEmpty(action.payload.classifications) &&
@@ -719,7 +817,7 @@ const searchSlice = createSlice({
         isEmpty(action.payload.actions) &&
         isEmpty(action.payload.records)
       ) {
-        state.exportItems = !filteredAttributes ? functions : [];
+        state.exportItems = !filteredAttributes && !action.payload.serverFiltered ? functions : [];
         state.filteredAttributes = filteredAttributes || state.filteredAttributes;
         state.items = [];
         state.suggestions = [];
@@ -763,7 +861,7 @@ const searchSlice = createSlice({
       const items = filteredItems.map((item) => {
         if (!isEmpty(terms)) {
           const matchedAttributes = Object.keys(item.attributes || {}).reduce((acc, key) => {
-            if (Object.hasOwn(item.attributes, key) && key !== 'name') {
+            if (Object.hasOwn(item.attributes, key) && key !== 'name' && !hiddenKeys.has(key)) {
               const attrValue = getAttributeDisplayText(item.attributes[key]);
               const isHit = terms.some((term) => new RegExp(term, 'gi').test(attrValue));
               if (isHit) {
@@ -854,9 +952,36 @@ const searchSlice = createSlice({
       }
     },
   },
+  extraReducers: (builder) => {
+    builder
+      .addCase(filterItemsThunk.pending, (state, action) => {
+        state.filterRequestId = action.meta.requestId;
+        state.filterError = null;
+        state.isFiltering = true;
+        state.items = [];
+        state.exportItems = [];
+      })
+      .addCase(filterItemsThunk.fulfilled, (state, action) => {
+        if (state.filterRequestId === action.meta.requestId) {
+          state.filterRequestId = null;
+          state.isFiltering = false;
+        }
+      })
+      .addCase(filterItemsThunk.rejected, (state, action) => {
+        if (state.filterRequestId === action.meta.requestId) {
+          state.filterRequestId = null;
+          state.isFiltering = false;
+          state.filterError = action.error.message || 'Suodatus epäonnistui.';
+          state.items = [];
+          state.exportItems = [];
+        }
+      });
+  },
 });
 
 export const {
+  cancelFacetFiltering,
+  resetSearchSession,
   classificationsError,
   classificationsReady,
   requestClassifications,
@@ -872,11 +997,14 @@ export const {
 
 export const attributesSelector = (state) => state.search.attributes;
 export const classificationsSelector = (state) => state.search.classifications;
+export const dataAuthenticatedSelector = (state) => state.search.dataAuthenticated;
 export const filteredAttributesSelector = (state) => state.search.filteredAttributes;
 export const itemsSelector = (state) => state.search.items;
 export const suggestionsSelector = (state) => state.search.suggestions;
 export const termsSelector = (state) => state.search.terms;
 export const isFetchingSelector = (state) => state.search.isFetching;
+export const isFilteringSelector = (state) => state.search.isFiltering;
+export const filterErrorSelector = (state) => state.search.filterError;
 export const exportItemsSelector = (state) => state.search.exportItems;
 export const metadataSelector = (state) => state.search.metadata;
 export const functionsSelector = (state) => state.search.functions;
