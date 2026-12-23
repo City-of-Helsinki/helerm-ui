@@ -1,5 +1,5 @@
 import { BrowserRouter } from 'react-router-dom';
-import { waitFor, render, screen } from '@testing-library/react';
+import { fireEvent, waitFor, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import InfinityMenu from '../InfinityMenu';
@@ -323,6 +323,140 @@ describe('<InfinityMenu />', () => {
       await waitFor(() => {
         expect(queryByText(/01 Root One/)).toBeInTheDocument();
         expect(queryByText(/02 Root Two/)).toBeInTheDocument();
+      });
+    });
+
+    describe('system content search', () => {
+      const types = {
+        InformationSystem: { name: 'Old system field' },
+        TestSystem: { name: 'Test system field', isSystemField: true },
+        OtherField: { name: 'Other field', isSystemField: false },
+      };
+
+      const systemTree = () => {
+        const tree = buildSimpleTree();
+        tree[0].children[0].function_attributes = {
+          TestSystem: [{ name: 'Test system', logical_name: 'Test logical name', key: 'SYS-0000001' }],
+          InformationSystem: ['Test legacy one', 'Test legacy two'],
+        };
+        return tree;
+      };
+
+      it('offers system terms for signed-in users and accepts a selected suggestion', () => {
+        const setSearchInput = vi.fn();
+        const { container } = renderMenu({
+          tree: systemTree(),
+          isDetailSearch: true,
+          authenticated: true,
+          attributeTypes: types,
+          setSearchInput,
+        });
+
+        const input = screen.getByPlaceholderText('Etsi...');
+        const list = container.querySelector(`datalist[id="${input.getAttribute('list')}"]`);
+        expect(list.querySelector('option[value="InformationSystem="]')).toBeInTheDocument();
+        expect(list.querySelector('option[value="TestSystem="]')).toBeInTheDocument();
+        expect(list.querySelector('option[value="OtherField="]')).not.toBeInTheDocument();
+
+        fireEvent.change(input, { target: { value: 'TestSystem=' } });
+        expect(setSearchInput).toHaveBeenCalledWith(0, 'TestSystem=');
+      });
+
+      it.each(['Test logical name', 'TestSystem=Test logical name', 'InformationSystem=Test legacy two'])(
+        'matches the field term %s for a signed-in user',
+        async (query) => {
+          renderMenu({
+            tree: systemTree(),
+            isDetailSearch: true,
+            authenticated: true,
+            attributeTypes: types,
+            searchInputs: [query],
+            isSearching: true,
+            isSearchChanged: true,
+          });
+
+          expect(await screen.findByText('01 01 Leaf One')).toBeInTheDocument();
+        },
+      );
+
+      it.each(['Test logical name', 'TestSystem=Test logical name'])(
+        'does not offer or match system fields for an unauthenticated user: %s',
+        async (query) => {
+          const { container } = renderMenu({
+            tree: systemTree(),
+            isDetailSearch: true,
+            authenticated: false,
+            attributeTypes: types,
+            searchInputs: [query],
+            isSearching: true,
+            isSearchChanged: true,
+          });
+
+          expect(await screen.findByText('Ei tuloksia')).toBeInTheDocument();
+          expect(screen.queryByText('01 01 Leaf One')).not.toBeInTheDocument();
+          expect(container.querySelector('datalist')).not.toBeInTheDocument();
+        },
+      );
+
+      it('recomputes a previous system search on sign-out even without a new query', async () => {
+        const props = {
+          ...defaultProps,
+          tree: systemTree(),
+          isDetailSearch: true,
+          authenticated: true,
+          attributeTypes: types,
+          searchInputs: ['TestSystem=Test logical name'],
+          isSearching: true,
+          isSearchChanged: true,
+        };
+        const { rerender } = render(
+          <BrowserRouter>
+            <InfinityMenu {...props} />
+          </BrowserRouter>,
+        );
+        expect(await screen.findByText('01 01 Leaf One')).toBeInTheDocument();
+
+        rerender(
+          <BrowserRouter>
+            <InfinityMenu {...props} authenticated={false} isSearchChanged={false} />
+          </BrowserRouter>,
+        );
+        await waitFor(() => expect(screen.queryByText('01 01 Leaf One')).not.toBeInTheDocument());
+      });
+
+      it('does not offer system terms in ordinary navigation', () => {
+        const { container } = renderMenu({ tree: systemTree(), authenticated: true, attributeTypes: types });
+        expect(container.querySelector('datalist')).not.toBeInTheDocument();
+      });
+
+      it('reports unavailable field metadata and reruns the search when it arrives', async () => {
+        const tree = systemTree();
+        tree[0].children[0].function_attributes.OtherField = 'Test ordinary value';
+        const props = {
+          ...defaultProps,
+          tree,
+          isDetailSearch: true,
+          authenticated: false,
+          attributeTypes: {},
+          searchInputs: ['Test ordinary value'],
+          isSearching: true,
+          isSearchChanged: true,
+        };
+        const { rerender } = render(
+          <BrowserRouter>
+            <InfinityMenu {...props} />
+          </BrowserRouter>,
+        );
+        expect(await screen.findByText('Ei tuloksia')).toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Metatietohaku ei ole käytettävissä');
+
+        rerender(
+          <BrowserRouter>
+            <InfinityMenu {...props} attributeTypes={types} isSearchChanged={false} />
+          </BrowserRouter>,
+        );
+        expect(await screen.findByText('01 01 Leaf One')).toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
       });
     });
     it('non-empty search filters nodes by name substring match', async () => {

@@ -67,6 +67,7 @@ const InfinityMenu = ({
   emptyTreeComponentProps = {},
   isFetching,
   attributeTypes,
+  authenticated = false,
   addSearchInput,
   setSearchInput,
   removeSearchInput,
@@ -88,6 +89,25 @@ const InfinityMenu = ({
   const setDisplayTreeRef = useRef();
   const filteredTreeLengthRef = useRef(0);
   const filterTreeRef = useRef();
+  const previousSearchPolicyRef = useRef({ authenticated, attributeTypes });
+  const systemFieldsReady = !!attributeTypes && Object.keys(attributeTypes).length > 0;
+
+  const systemFields = React.useMemo(
+    () =>
+      new Set([
+        'InformationSystem',
+        ...Object.keys(attributeTypes || {}).filter((key) => attributeTypes[key].isSystemField),
+      ]),
+    [attributeTypes],
+  );
+
+  const systemSuggestions = React.useMemo(
+    () =>
+      isDetailSearch && authenticated
+        ? [...systemFields].map((key) => ({ value: `${key}=`, label: attributeTypes?.[key]?.name || key }))
+        : [],
+    [isDetailSearch, authenticated, systemFields, attributeTypes],
+  );
 
   // Keep filtered tree length ref in sync
   React.useEffect(() => {
@@ -105,14 +125,18 @@ const InfinityMenu = ({
   const getNodeMatchesSearchFilter = useCallback(
     (filters, node) => {
       if (isDetailSearch) {
-        return matchesFilters(node, filters.parsedFilters, filters.condition);
+        return matchesFilters(node, filters.parsedFilters, filters.condition, {
+          authenticated,
+          systemFields,
+          skipAttributeValues: !systemFieldsReady,
+        });
       }
       if (filters) {
         return filter(node, filters);
       }
       return true;
     },
-    [isDetailSearch, filter],
+    [isDetailSearch, filter, authenticated, systemFields, systemFieldsReady],
   );
 
   const findFiltered = useCallback(
@@ -416,9 +440,14 @@ const InfinityMenu = ({
   useEffect(() => {
     if (!tree || isInitializing) return;
 
+    const policyChanged =
+      previousSearchPolicyRef.current.authenticated !== authenticated ||
+      previousSearchPolicyRef.current.attributeTypes !== attributeTypes;
+    previousSearchPolicyRef.current = { authenticated, attributeTypes };
     const allInputsEmpty = searchInputs.every((input) => !input || input.length === 0);
 
     const shouldFilter =
+      (isDetailSearch && policyChanged) ||
       (isSearchChanged && searchInputs?.some((input) => input.length > 0)) ||
       (isDetailSearch && isSearchChanged) ||
       (!isDetailSearch && allInputsEmpty && filteredTreeLengthRef.current !== tree.length);
@@ -426,7 +455,7 @@ const InfinityMenu = ({
     if (shouldFilter && filterTreeRef.current) {
       filterTreeRef.current(searchInputs, tree, isDetailSearch);
     }
-  }, [isSearchChanged, isDetailSearch, searchInputs, tree, isInitializing]);
+  }, [isSearchChanged, isDetailSearch, searchInputs, tree, isInitializing, authenticated, attributeTypes]);
 
   const displayTree = React.useMemo(() => {
     return filteredTree.reduce((prev, curr, key) => {
@@ -493,6 +522,9 @@ const InfinityMenu = ({
                       </div>
                     </div>
                   )}
+                  {isDetailSearch && !authenticated && !systemFieldsReady && (
+                    <p role='status'>Metatietohaku ei ole käytettävissä ilman kenttätietoja.</p>
+                  )}
                   <div className='row'>
                     <SearchInputs
                       headerProps={headerProps}
@@ -503,6 +535,7 @@ const InfinityMenu = ({
                       setSearchInput={setSearchInput}
                       removeSearchInput={removeSearchInput}
                       onFilterConditionChange={onFilterConditionChange}
+                      suggestions={systemSuggestions}
                       disabled={isFetching || isInitializing}
                     />
                     <div
@@ -544,6 +577,7 @@ const InfinityMenu = ({
 InfinityMenu.propTypes = {
   addSearchInput: PropTypes.func.isRequired,
   attributeTypes: PropTypes.object,
+  authenticated: PropTypes.bool,
   customComponentMappings: PropTypes.object,
   emptyTreeComponent: PropTypes.any,
   emptyTreeComponentProps: PropTypes.object,
