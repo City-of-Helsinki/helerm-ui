@@ -15,6 +15,12 @@ import {
 import api from '../../../../utils/api';
 import { USER_LOGIN_STATUS } from '../../../../constants';
 import * as useAuth from '../../../../hooks/useAuth';
+import {
+  setActionVisibility,
+  setMetadataVisibility,
+  setPhaseAttributesVisibility,
+  setRecordVisibility,
+} from '../../../../store/reducers/tos-toolkit';
 
 const mockAddNotification = vi.fn();
 vi.mock('../../../../components/NotificationsContext/hooks/useNotificationsContext', () => ({
@@ -255,6 +261,119 @@ describe('<ViewTos />', () => {
     mockNavigate.mockClear();
     mockAddNotification.mockClear();
     mockUseParams.mockReturnValue({ id: 'test-function-election-001' });
+  });
+
+  describe('system fields in the read view', () => {
+    const renderSystemFields = async (value, authenticated) => {
+      vi.mocked(useAuth.default).mockImplementation(() => ({
+        getApiToken: vi.fn(() => (authenticated ? 'mock-token' : null)),
+        authenticated,
+      }));
+
+      const attributes = value === undefined ? {} : { RegistrationSystem: value };
+      mockTosApiGet.mockResolvedValue({
+        ok: true,
+        json: () => ({
+          ...validTOS,
+          attributes,
+          phases: [
+            {
+              id: 'test-phase',
+              attributes,
+              actions: [
+                {
+                  id: 'test-action',
+                  phase: 'test-phase',
+                  attributes,
+                  records: [{ id: 'test-record', attributes }],
+                },
+              ],
+            },
+          ],
+        }),
+      });
+
+      const baseUi = createMockStore().getState().ui;
+      const { store } = renderComponent({
+        ui: {
+          ...baseUi,
+          attributeTypes: {
+            ...attributeTypes,
+            RegistrationSystem: {
+              ...attributeTypes.RegistrationSystem,
+              name: 'Test system field',
+              isSystemField: true,
+              defaultIn: [],
+              allowedIn: ['function', 'phase', 'action', 'record'],
+              values: [],
+              multiIn: [],
+            },
+          },
+        },
+      });
+
+      await waitFor(() => expect(store.getState().selectedTOS.records['test-record']).toBeDefined());
+      await act(async () => {
+        store.dispatch(setMetadataVisibility(true));
+        store.dispatch(setPhaseAttributesVisibility({ phaseId: 'test-phase', visibility: true }));
+        store.dispatch(setActionVisibility({ actionId: 'test-action', visibility: true }));
+        store.dispatch(setRecordVisibility({ recordId: 'test-record', visibility: true }));
+      });
+    };
+
+    afterEach(() => {
+      mockTosApiGet.mockImplementation(() => Promise.resolve({ ok: true, json: () => validTOS }));
+      vi.mocked(useAuth.default).mockImplementation(() => ({
+        getApiToken: vi.fn(() => 'mock-token'),
+        isAuthenticated: true,
+        user: { name: 'Test User' },
+      }));
+    });
+
+    it('shows public logical names in order at every level', async () => {
+      await renderSystemFields([{ logical_name: 'Test logical one' }, { logical_name: 'Test logical two' }], false);
+
+      const values = screen.getAllByTestId('attribute-attribute-RegistrationSystem-value');
+      expect(values).toHaveLength(4);
+      values.forEach((value) => {
+        expect(value).toBeVisible();
+        expect(value).toHaveTextContent('Test logical one, Test logical two');
+        expect(value).not.toHaveTextContent('Test system');
+        expect(value).not.toHaveTextContent('SYS-0000001');
+      });
+    });
+
+    it.each([
+      [[{ logical_name: 'Test logical one' }], 'Test logical one', false],
+      [[{ logical_name: 'Test logical one' }], 'Test logical one', true],
+      [[{ name: 'Test system' }], 'Test system', true],
+      [
+        [{ name: 'Test system', key: 'SYS-0000001', logical_name: 'Test logical one' }],
+        'Test system (SYS-0000001)',
+        true,
+      ],
+      ['Test legacy value', 'Test legacy value', true],
+    ])('shows the received value on every level', async (value, expected, authenticated) => {
+      await renderSystemFields(value, authenticated);
+
+      const values = screen.getAllByTestId('attribute-attribute-RegistrationSystem-value');
+      expect(values).toHaveLength(4);
+      values.forEach((element) => {
+        expect(element).toBeVisible();
+        expect(element).toHaveTextContent(expected);
+        expect(element).not.toHaveTextContent('[object Object]');
+      });
+    });
+
+    it.each([undefined, null, [], [{ unexpected: 'Test value' }]])(
+      'does not render a system field without a displayable value',
+      async (value) => {
+        await renderSystemFields(value, false);
+
+        expect(screen.queryAllByTestId('attribute-attribute-RegistrationSystem')).toHaveLength(0);
+        expect(screen.getByTestId('attribute-attribute-InformationSystem')).toBeInTheDocument();
+      },
+    );
   });
 
   describe('Basic Rendering', () => {
