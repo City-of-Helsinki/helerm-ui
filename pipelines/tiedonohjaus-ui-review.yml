@@ -22,6 +22,7 @@ pr:
   branches:
     include:
     - main
+    - snow
   paths:
     exclude:
     - '*release-please*'
