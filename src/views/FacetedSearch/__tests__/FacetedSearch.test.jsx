@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import FacetedSearch from '../FacetedSearch';
 import renderWithProviders, { storeDefaultState, createTestStore } from '../../../utils/renderWithProviders';
 import api from '../../../utils/api';
+import useAuth from '../../../hooks/useAuth';
 import { classification, attributeTypes, template } from '../../../utils/__mocks__/mockHelpers';
 import { TYPE_CLASSIFICATION, TYPE_FUNCTION } from '../../../constants';
 
@@ -16,6 +17,12 @@ const mockClassificationResponse = {
 };
 
 vi.spyOn(api, 'get').mockImplementation((url) => {
+  if (url === 'all-search') {
+    return Promise.resolve({
+      ok: true,
+      json: () => ({ facet_filter_contract: 1, next: null, results: [] }),
+    });
+  }
   if (url.includes('classification')) {
     return Promise.resolve({
       ok: true,
@@ -112,11 +119,13 @@ const createMockData = () => {
 };
 
 const mockData = createMockData();
+const defaultAuth = vi.mocked(useAuth).getMockImplementation();
 
 const renderComponent = (initialState = {}) => {
   const state = {
     search: {
       ...storeDefaultState.search,
+      dataAuthenticated: true,
       ...initialState,
     },
     ui: {
@@ -138,6 +147,14 @@ const renderComponent = (initialState = {}) => {
 };
 
 describe('<FacetedSearch />', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.mocked(useAuth).mockImplementation(defaultAuth);
+  });
+
   it('renders correctly', () => {
     renderComponent();
   });
@@ -235,6 +252,20 @@ describe('<FacetedSearch />', () => {
     }
 
     expect(document.querySelector('.faceted-search-preview-sticky')).toBeInTheDocument();
+  });
+
+  it('passes sign-in state and system metadata to search results', () => {
+    renderComponent({
+      items: [{
+        id: 'result-1',
+        type: TYPE_FUNCTION,
+        name: 'Test result',
+        attributes: { TestSystem: [{ name: 'Test system', key: 'SYS-0000001', logical_name: 'Test logical name' }] },
+      }],
+      metadata: { TestSystem: { name: 'Test system field', isSystemField: true } },
+    });
+
+    expect(screen.getByText('Test system field: Test system (SYS-0000001)')).toBeInTheDocument();
   });
 
   it('renders facet options correctly with filteredAttributes', () => {
@@ -354,6 +385,10 @@ describe('<FacetedSearch />', () => {
   });
 
   it('shows one option per system with its count and selects it by its text', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: 'item1', type: 1 }] }),
+    });
     const systemAttribute = {
       key: 'RegistrationSystem',
       name: 'Test system field',
@@ -362,13 +397,17 @@ describe('<FacetedSearch />', () => {
       open: true,
       showAll: false,
       options: [
-        { value: 'Test System A (sys-a)', ref: 'test system a (sys-a)', hits: ['item1', 'item2'], selected: false },
+        { value: 'Test System A (sys-a)', systemKey: 'sys-a', ref: 'test system a (sys-a)', hits: ['item1', 'item2'], selected: false },
         { value: 'logical-only', ref: 'logical-only', hits: ['item2'], selected: false },
       ],
     };
 
     const { user, store } = renderComponent({
       filteredAttributes: [systemAttribute],
+      classifications: [
+        { id: 'item1', type: TYPE_CLASSIFICATION, name: 'Matching classification', attributes: {} },
+        { id: 'item2', type: TYPE_CLASSIFICATION, name: 'Other classification', attributes: {} },
+      ],
       metadata: { RegistrationSystem: { name: 'Test system field' } },
     });
 
@@ -382,5 +421,88 @@ describe('<FacetedSearch />', () => {
 
     expect(optionA).toHaveAttribute('aria-pressed', 'true');
     expect(store.getActions().some((action) => action.type === 'search/filterItems/pending')).toBe(true);
+    await waitFor(() => {
+      const request = vi.mocked(api.get).mock.calls.find(([endpoint]) => endpoint === 'all-search');
+      expect(JSON.parse(decodeURIComponent(request[1].facet_filters))).toEqual({
+        filters: [{ type: 'classification', field: 'classification_RegistrationSystem+key', values: ['sys-a'] }],
+      });
+    });
+    expect(await screen.findByText('Matching classification')).toBeInTheDocument();
+    expect(screen.queryByText('Other classification')).not.toBeInTheDocument();
+  });
+
+  it('hides system facets while signed out', async () => {
+    vi.mocked(useAuth).mockReturnValue({ authenticated: false, getApiToken: () => undefined });
+    const systemAttribute = {
+      key: 'RegistrationSystem',
+      name: 'Test system field',
+      type: TYPE_CLASSIFICATION,
+      isSystemField: true,
+      open: true,
+      options: [{ value: 'Test system', hits: ['item1'], ref: 'test system' }],
+    };
+    const { user } = renderComponent({ filteredAttributes: [systemAttribute] });
+    await user.click(document.querySelector('.faceted-search-facets-item-title'));
+
+    expect(screen.queryByText('Test system field')).not.toBeInTheDocument();
+    expect(vi.mocked(api.get).mock.calls.filter(([endpoint]) => endpoint === 'all-search')).toHaveLength(0);
+  });
+
+  it('clears cached signed-in results if the page is opened after sign-out', async () => {
+    vi.mocked(useAuth).mockReturnValue({ authenticated: false, getApiToken: () => 'stale-token' });
+    const privateItem = {
+      id: 'private-item',
+      type: TYPE_CLASSIFICATION,
+      name: 'Private cached result',
+      attributes: {},
+    };
+    const { store } = renderComponent({
+      dataAuthenticated: true,
+      classifications: [privateItem],
+      items: [privateItem],
+      exportItems: [privateItem],
+    });
+
+    expect(screen.queryByText('Private cached result')).not.toBeInTheDocument();
+    await waitFor(() => expect(store.getState().search.classifications).toEqual([]));
+    expect(store.getState().search.exportItems).toEqual([]);
+  });
+
+  it('clears selected system filters and ignores a pending request on sign-out', async () => {
+    const getApiToken = () => 'test-token';
+    vi.mocked(useAuth).mockReturnValue({ authenticated: true, getApiToken });
+    let resolveRequest;
+    vi.mocked(api.get).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRequest = resolve; }),
+    );
+    const systemAttribute = {
+      key: 'RegistrationSystem',
+      name: 'Test system field',
+      type: TYPE_CLASSIFICATION,
+      isSystemField: true,
+      open: true,
+      options: [{ value: 'Test system (SYS-1)', systemKey: 'SYS-1', hits: ['item1'], ref: 'test system' }],
+    };
+    const { user, rerender, store } = renderComponent({
+      classifications: [{ id: 'item1', type: TYPE_CLASSIFICATION, name: 'Test classification', attributes: {} }],
+      filteredAttributes: [systemAttribute],
+    });
+    await user.click(document.querySelector('.faceted-search-facets-item-title'));
+    await user.click(screen.getByRole('button', { name: /Test system \(SYS-1\)/ }));
+    expect(screen.getAllByText(/Test system field:/).length).toBeGreaterThan(0);
+
+    vi.mocked(useAuth).mockReturnValue({ authenticated: false, getApiToken: () => undefined });
+    rerender(<BrowserRouter><FacetedSearch /></BrowserRouter>);
+    await waitFor(() => expect(screen.queryAllByText(/Test system field:/)).toHaveLength(0));
+    await act(async () => {
+      resolveRequest({
+        ok: true,
+        json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: 'item1', type: 1 }] }),
+      });
+    });
+
+    expect(store.getState().search.items).toEqual([]);
+    expect(screen.queryByText('Test classification')).not.toBeInTheDocument();
+    expect(vi.mocked(api.get).mock.calls.filter(([endpoint]) => endpoint === 'all-search')).toHaveLength(1);
   });
 });

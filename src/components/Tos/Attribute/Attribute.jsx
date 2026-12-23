@@ -242,7 +242,11 @@ const Attribute = ({
     return null;
   };
 
-  if (initialAttribute === null || (initialAttribute !== null && !(type === 'basic' || type === 'attribute'))) {
+  if (
+    initialAttribute === null ||
+    (isSystemField && getAttributeValueTexts(initialAttribute).length === 0) ||
+    (initialAttribute !== null && !(type === 'basic' || type === 'attribute'))
+  ) {
     return null;
   }
 

@@ -130,6 +130,13 @@ describe('<Navigation />', () => {
       renderWithItems();
     });
 
+    it.each([true, false])('passes authentication state %s to the search menu', (authenticated) => {
+      mockUseAuth.mockReturnValue({ getApiToken: vi.fn(), authenticated });
+      renderWithItems();
+
+      expect(getLastInfinityMenuProps().authenticated).toBe(authenticated);
+    });
+
     it('dispatches fetchNavigation/pending with token on mount', async () => {
       const store = createTestStore(storeDefaultState);
       renderWithProviders(

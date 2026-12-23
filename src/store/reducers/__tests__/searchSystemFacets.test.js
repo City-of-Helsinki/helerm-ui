@@ -1,5 +1,10 @@
 import { createTestStore } from '../../../utils/renderWithProviders';
-import searchReducer, { initialState, receiveClassifications, updateAttributeTypesThunk } from '../search';
+import searchReducer, {
+  initialState,
+  receiveClassifications,
+  searchItemsThunk,
+  updateAttributeTypesThunk,
+} from '../search';
 import { TYPE_FUNCTION } from '../../../constants';
 
 describe('system field facets', () => {
@@ -52,11 +57,78 @@ describe('system field facets', () => {
     );
 
     const options = state.filteredAttributes.find((attr) => attr.key === 'RegistrationSystem').options;
-    expect(options.map(({ value, ref, hits }) => [value, ref, hits])).toEqual([
-      ['Test System A (sys-a)', 'test system a (sys-a)', ['f1', 'f2']],
-      ['Test System B (sys-b)', 'test system b (sys-b)', ['f1']],
-      ['logical-only', 'logical-only', ['f2']],
-      ['plain text', 'plain text', ['f3']],
+    expect(options.map(({ value, hits }) => [value, hits])).toEqual([
+      ['Test System A (sys-a)', ['f1', 'f2']],
+      ['Test System B (sys-b)', ['f1']],
+      ['logical-only', ['f2']],
+      ['plain text', ['f3']],
     ]);
+    expect(options[0].systemKey).toBe('sys-a');
+    expect(options[0].ref).toContain('logical-a');
+  });
+
+  it('finds a logical name only when signed in', async () => {
+    const attribute = {
+      key: 'RegistrationSystem',
+      name: 'Test field',
+      type: TYPE_FUNCTION,
+      isSystemField: true,
+      options: [],
+    };
+    const search = searchReducer(
+      { ...initialState, attributes: [attribute], filteredAttributes: [attribute] },
+      receiveClassifications({ items: [createFunctionItem('f1', [systemA])], page: 1 }),
+    );
+    const store = createTestStore({ search });
+
+    await store.dispatch(searchItemsThunk({ searchTerm: 'logical-a', authenticated: true }));
+    expect(store.getState().search.items.map((item) => item.id)).toEqual(['f1']);
+
+    await store.dispatch(searchItemsThunk({ searchTerm: 'logical-a', authenticated: false }));
+    expect(store.getState().search.items).toEqual([]);
+    expect(store.getState().search.filteredAttributes).toEqual([]);
+  });
+
+  it('matches each item by its own logical name when a system key is shared', async () => {
+    const attribute = {
+      key: 'RegistrationSystem',
+      name: 'Test field',
+      type: TYPE_FUNCTION,
+      isSystemField: true,
+      options: [],
+    };
+    const search = searchReducer(
+      { ...initialState, attributes: [attribute], filteredAttributes: [attribute] },
+      receiveClassifications({
+        items: [
+          createFunctionItem('f1', [systemA]),
+          createFunctionItem('f2', [{ ...systemA, logical_name: 'other-logical-name' }]),
+        ],
+        page: 1,
+      }),
+    );
+    const store = createTestStore({ search });
+
+    await store.dispatch(searchItemsThunk({ searchTerm: 'logical-a', authenticated: true }));
+
+    expect(store.getState().search.items.map((item) => item.id)).toEqual(['f1']);
+  });
+
+  it('does not highlight a public logical name in a signed-out search result', async () => {
+    const attributes = [
+      { key: 'RegistrationSystem', type: TYPE_FUNCTION, isSystemField: true, options: [] },
+      { key: 'PublicityClass', type: TYPE_FUNCTION, options: [] },
+    ];
+    const item = createFunctionItem('f1', [{ logical_name: 'test-term' }]);
+    item.function_attributes.PublicityClass = 'test-term';
+    const search = searchReducer(
+      { ...initialState, attributes, filteredAttributes: attributes },
+      receiveClassifications({ items: [item], page: 1 }),
+    );
+    const store = createTestStore({ search });
+
+    await store.dispatch(searchItemsThunk({ searchTerm: 'test-term', authenticated: false }));
+
+    expect(store.getState().search.items[0].matchedAttributes.map((attr) => attr.key)).toEqual(['PublicityClass']);
   });
 });
