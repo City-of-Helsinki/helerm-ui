@@ -379,6 +379,60 @@ describe('<InfinityMenu />', () => {
         },
       );
 
+      it('shows systems from the matching description on every level for a signed-in user', async () => {
+        const tree = systemTree();
+        tree[0].children[0].phases = [
+          { attributes: { TestSystem: [{ name: 'Nested system', key: 'SYS-0000002', logical_name: 'Nested' }] } },
+        ];
+        renderMenu({
+          tree,
+          isDetailSearch: true,
+          authenticated: true,
+          attributeTypes: types,
+          searchInputs: ['TestSystem=Test logical name'],
+          isSearching: true,
+          isSearchChanged: true,
+        });
+
+        expect(await screen.findByText(/Järjestelmät: Test system \(SYS-0000001\)/)).toHaveTextContent(
+          'Nested system (SYS-0000002)',
+        );
+        expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
+      });
+
+      it('does not show system values in signed-out content results', async () => {
+        const tree = systemTree();
+        tree[0].children[0].function_attributes.OtherField = 'Test ordinary value';
+        renderMenu({
+          tree,
+          isDetailSearch: true,
+          authenticated: false,
+          attributeTypes: types,
+          searchInputs: ['Test ordinary value'],
+          isSearching: true,
+          isSearchChanged: true,
+        });
+
+        expect(await screen.findByText('01 01 Leaf One')).toBeInTheDocument();
+        expect(screen.queryByText(/Järjestelmät:/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Test system \(SYS-0000001\)/)).not.toBeInTheDocument();
+      });
+
+      it('keeps ordinary navigation results limited to classification names', async () => {
+        renderMenu({
+          tree: systemTree(),
+          isDetailSearch: false,
+          authenticated: true,
+          attributeTypes: types,
+          searchInputs: ['Leaf One'],
+          isSearching: true,
+          isSearchChanged: true,
+        });
+
+        expect(await screen.findByText('01 01 Leaf One')).toBeInTheDocument();
+        expect(screen.queryByText(/Järjestelmät:/)).not.toBeInTheDocument();
+      });
+
       it.each(['Test logical name', 'TestSystem=Test logical name'])(
         'does not offer or match system fields for an unauthenticated user: %s',
         async (query) => {

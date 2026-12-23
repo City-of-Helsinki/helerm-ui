@@ -507,6 +507,7 @@ const FacetedSearch = () => {
             {authMatchesData && filterError && <div role='alert'>{filterError}</div>}
             {authMatchesData && renderSelectedFacets()}
             <FacetedSearchResults
+              authenticated={authenticated}
               highlightedId={previewItem ? previewItem.id : null}
               items={authMatchesData ? items : []}
               metadata={metadata}
