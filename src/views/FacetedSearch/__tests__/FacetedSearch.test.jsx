@@ -254,6 +254,20 @@ describe('<FacetedSearch />', () => {
     expect(document.querySelector('.faceted-search-preview-sticky')).toBeInTheDocument();
   });
 
+  it('passes sign-in state and system metadata to search results', () => {
+    renderComponent({
+      items: [{
+        id: 'result-1',
+        type: TYPE_FUNCTION,
+        name: 'Test result',
+        attributes: { TestSystem: [{ name: 'Test system', key: 'SYS-0000001', logical_name: 'Test logical name' }] },
+      }],
+      metadata: { TestSystem: { name: 'Test system field', isSystemField: true } },
+    });
+
+    expect(screen.getByText('Test system field: Test system (SYS-0000001)')).toBeInTheDocument();
+  });
+
   it('renders facet options correctly with filteredAttributes', () => {
     const { store } = renderComponent({
       filteredAttributes: mockData.filteredAttributes,

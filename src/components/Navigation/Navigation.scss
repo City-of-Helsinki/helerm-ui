@@ -354,6 +354,13 @@
     padding-right: var(--spacing-2-xs);
   }
 
+  .infinity-menu-system-values {
+    display: block;
+    color: $text-muted;
+    font-size: 0.85rem;
+    line-height: 1.25rem;
+  }
+
   .navigation-menu-items {
     display: flex;
     flex-direction: column;

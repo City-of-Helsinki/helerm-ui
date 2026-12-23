@@ -30,9 +30,25 @@ import ClassificationLink from './ClassificationLink';
 import EmptyTree from './EmptyTree';
 import SearchFilters from './SearchFilter/SearchFilters';
 import SearchInputs from './SearchInput/SearchInputs';
+import { getAttributeValueTexts } from '../../utils/attributeValue';
 
 const DEFAULT_FILTER_CONDITION = 'and';
 const EMPTY_TREE = [];
+
+const getSystemSearchValues = (value, systemFields) => {
+  if (!value || typeof value !== 'object') {
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => getSystemSearchValues(item, systemFields));
+  }
+  return Object.entries(value).flatMap(([key, item]) => {
+    if (key === 'children') {
+      return [];
+    }
+    return systemFields.has(key) ? getAttributeValueTexts(item) : getSystemSearchValues(item, systemFields);
+  });
+};
 
 /**
  * Renders the node button + classification link markup shared by the
@@ -310,6 +326,10 @@ const InfinityMenu = ({
             };
             prevs.push(React.createElement(currCustomComponent, componentProps));
           } else {
+            const systems =
+              isDetailSearch && isSearching && authenticated
+                ? [...new Set(getSystemSearchValues(curr, systemFields))]
+                : [];
             prevs.push(
               <li key={itemKey} className={`infinity-menu-leaf-container${!curr.function ? ' new-leaf' : ''}`}>
                 <button
@@ -320,6 +340,9 @@ const InfinityMenu = ({
                   onClick={(e) => (onLeafMouseClick ? onLeafMouseClick(e, curr) : null)}
                 >
                   <span>{curr.name}</span>
+                  {systems.length > 0 && (
+                    <span className='infinity-menu-system-values'>Järjestelmät: {systems.join(', ')}</span>
+                  )}
                 </button>
                 <ClassificationLink id={curr.id} />
               </li>,
@@ -394,6 +417,8 @@ const InfinityMenu = ({
     },
     [
       customComponentMappings,
+      authenticated,
+      isDetailSearch,
       isSearching,
       maxLeaves,
       onLeafMouseDown,
@@ -401,6 +426,7 @@ const InfinityMenu = ({
       onLeafMouseClick,
       onNodeClick,
       onLoadMoreClick,
+      systemFields,
     ],
   );
 
