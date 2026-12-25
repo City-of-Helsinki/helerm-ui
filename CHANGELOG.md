@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.1](https://github.com/City-of-Helsinki/helerm-ui/compare/helerm-ui-v1.13.0...helerm-ui-v1.13.1) (2026-12-25)
+
+
+### Dependencies
+
+* Bump cross-spawn from 7.0.6 to 7.1.2 ([b998dea](https://github.com/City-of-Helsinki/helerm-ui/commit/b998dea86de935e20104fcdd36d707adb1ad5288))
+* Bump dompurify from 3.4.17 to 3.5.0 ([6329ae3](https://github.com/City-of-Helsinki/helerm-ui/commit/6329ae3b1bf50f62e4f7c75f24d771561b378350))
+* Bump vite from 8.3.4 to 8.3.7 ([ba6c444](https://github.com/City-of-Helsinki/helerm-ui/commit/ba6c4445ace414d6ca4ea60bae83ea38f1191769))
+
 ## [1.13.0](https://github.com/City-of-Helsinki/helerm-ui/compare/helerm-ui-v1.12.7...helerm-ui-v1.13.0) (2026-11-18)
 
 
