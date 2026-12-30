@@ -50,7 +50,7 @@ const Conversion = ({ attributeTypes, conversion, disabled, onConvert }) => {
     return sortBy(
       Object.keys(attributeTypes).reduce((acc, key) => {
         const attribute = attributeTypes[key];
-        if ((attribute.allowedIn ?? []).includes(type)) {
+        if (!attribute.isSystemField && (attribute.allowedIn ?? []).includes(type)) {
           acc.push({
             label: attribute.name,
             value: key,

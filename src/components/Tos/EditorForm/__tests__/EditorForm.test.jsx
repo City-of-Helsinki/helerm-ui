@@ -5,9 +5,7 @@ import EditorForm from '../EditorForm';
 import attributeRulesData from '../../../../utils/__mocks__/api/attributeRules.json';
 
 // Derive expected attribute counts from mock data, mirroring the component's own logic.
-const functionAllowedAttrs = Object.values(attributeRulesData).filter((attr) =>
-  attr.allowedIn.includes('function'),
-);
+const functionAllowedAttrs = Object.values(attributeRulesData).filter((attr) => attr.allowedIn.includes('function'));
 
 // Mirrors getAttributesToShow with empty attributes: only required=true attributes are shown.
 const FUNCTION_REQUIRED_COUNT = functionAllowedAttrs.filter((attr) => attr.required).length;
@@ -204,6 +202,56 @@ describe('<EditorForm />', () => {
       });
 
       expect(screen.getByTestId('editor-form-show-more')).toHaveTextContent('Näytä vähemmän');
+    });
+  });
+
+  describe('System fields', () => {
+    const systems = [
+      { key: 'TST-0001', name: 'First system', logical_name: 'first' },
+      { key: 'TST-0002', name: 'Second system', logical_name: 'second' },
+    ];
+    const attributeTypes = {
+      TestSystem: {
+        ...Object.values(attributeRulesData)[0],
+        name: 'Test field',
+        isSystemField: true,
+        values: [],
+        allowedIn: ['function'],
+        defaultIn: ['function'],
+        requiredIf: [],
+      },
+    };
+
+    it.each(['function', 'phase', 'action', 'record'])(
+      'shows selected systems read-only and saves them unchanged on %s level',
+      async (type) => {
+        const editMetaDataWithForm = vi.fn();
+        const editWithForm = vi.fn();
+        renderComponent({
+          attributeTypes: { TestSystem: { ...attributeTypes.TestSystem, allowedIn: [type], defaultIn: [type] } },
+          attributes: { TestSystem: systems },
+          editMetaDataWithForm,
+          editorConfig: { type, action: 'edit' },
+          elementConfig: { editWithForm, elementTypes: {}, createRecord: vi.fn() },
+        });
+
+        expect(screen.getByTestId('editor-form-system-field-TestSystem')).toHaveTextContent(
+          'First system (TST-0001), Second system (TST-0002)',
+        );
+        const group = screen.getByTestId('editor-form-system-field-TestSystem').parentElement;
+        expect(group.querySelector('input, textarea, select')).toBeNull();
+
+        await userEvent.click(screen.getByTestId('editor-form-submit'));
+
+        const save = type === 'function' ? editMetaDataWithForm : editWithForm;
+        expect(save.mock.calls[0][0].TestSystem).toEqual(systems);
+      },
+    );
+
+    it('opens without an error on a value of another form', () => {
+      renderComponent({ attributeTypes, attributes: { TestSystem: 'plain draft text' } });
+
+      expect(screen.getByTestId('editor-form-system-field-TestSystem')).toHaveTextContent('plain draft text');
     });
   });
 });

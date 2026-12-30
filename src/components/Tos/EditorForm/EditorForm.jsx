@@ -4,7 +4,7 @@ import sortBy from 'lodash/sortBy';
 import PropTypes from 'prop-types';
 import { useCallback, useState } from 'react';
 
-import { getDisplayLabelForAttribute } from '../../../utils/attributeHelper';
+import { getAttributeDisplayText, getDisplayLabelForAttribute } from '../../../utils/attributeHelper';
 import getProcessedAttributeValue from '../../../utils/attributeProcessing';
 import { validateConditionalRules } from '../../../utils/validators';
 import { useNotificationsContext } from '../../NotificationsContext/hooks/useNotificationsContext';
@@ -363,7 +363,20 @@ const EditorForm = (props) => {
 
       return attributesToShow
         .filter((key) => Object.hasOwn(attrTypes, key))
+        .filter((key) => !attrTypes[key].isSystemField || newAttributes[key]?.value)
         .map((key) => {
+          // System fields are read-only; their value stays in newAttributes as received.
+          if (attrTypes[key].isSystemField) {
+            return (
+              <div key={key} className='col-xs-12 col-lg-6 form-group'>
+                <label className='editor-form__label'>{attrTypes[key].name}</label>
+                <div data-testid={`editor-form-system-field-${key}`}>
+                  {getAttributeDisplayText(newAttributes[key].value)}
+                </div>
+              </div>
+            );
+          }
+
           if (attrTypes[key].values.length) {
             const options = mapOptions(attrTypes[key].values);
 

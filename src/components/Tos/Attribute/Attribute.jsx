@@ -1,10 +1,14 @@
 import classnames from 'classnames';
 import { forEach, map } from 'lodash';
 import PropTypes from 'prop-types';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import CreatableSelect from 'react-select/creatable';
 
-import { getDisplayLabelForAttribute } from '../../../utils/attributeHelper';
+import {
+  getAttributeDisplayText,
+  getAttributeValueTexts,
+  getDisplayLabelForAttribute,
+} from '../../../utils/attributeHelper';
 import { resolveReturnValues, resolveSelectValues } from '../../../utils/helpers';
 import './Attribute.scss';
 
@@ -47,8 +51,10 @@ const Attribute = ({
     }
   };
 
+  const isSystemField = !!attributeTypes?.[attributeIndex]?.isSystemField;
+
   const changeState = (newState) => {
-    if (documentState === 'edit') {
+    if (documentState === 'edit' && !isSystemField) {
       setMode(newState);
     }
   };
@@ -213,24 +219,13 @@ const Attribute = ({
     );
   };
 
-  const getAttributeValue = (attributeValue, attrIndex, attrTypes, typeValue) => {
+  const getAttributeValue = (attrIndex, attrTypes, typeValue) => {
     if (mode === 'view') {
-      const resolveDisplayName = (attr) => {
-        if (!attr) return '';
-
-        const safeAttr = getSafeDisplayValue(attr);
-
-        return getDisplayLabelForAttribute({
-          attributeValue: safeAttr,
-          identifier: attrIndex,
-        });
-      };
-
       return (
         <span className='table-value'>
-          {Array.isArray(attribute)
-            ? attribute.map((attr) => resolveDisplayName(attr)).join(', ')
-            : resolveDisplayName(attribute)}
+          {getAttributeValueTexts(attribute)
+            .map((text) => getDisplayLabelForAttribute({ attributeValue: text, identifier: attrIndex }))
+            .join(', ')}
         </span>
       );
     }
@@ -251,22 +246,8 @@ const Attribute = ({
     return null;
   }
 
-  const getSafeDisplayValue = (attr) => {
-    if (attr === null || attr === undefined) return '';
-
-    if (typeof attr === 'object') {
-      if ('value' in attr) {
-        return attr.value || '';
-      }
-
-      return String(attr) || '';
-    }
-
-    return attr;
-  };
-
   if (editable === false && initialAttribute !== null) {
-    const displayValue = getSafeDisplayValue(initialAttribute);
+    const displayValue = getAttributeDisplayText(initialAttribute);
 
     return (
       <span className='list-group-item col-xs-6 attribute-basic'>
@@ -276,13 +257,7 @@ const Attribute = ({
     );
   }
 
-  let attributeValue;
-
-  attributeValue = getAttributeValue(initialAttribute, attributeIndex, attributeTypes, type);
-
-  if (attributeValue && typeof attributeValue === 'object' && !React.isValidElement(attributeValue)) {
-    attributeValue = <span className='table-value'>—</span>;
-  }
+  const attributeValue = getAttributeValue(attributeIndex, attributeTypes, type);
 
   const testId = `attribute-${type}-${attributeIndex || 'unnamed'}`;
 
@@ -302,7 +277,8 @@ const Attribute = ({
   );
 
   // In edit mode the value renders a form/select, which must not be nested inside a button.
-  if (mode === 'edit' || documentState !== 'edit') {
+  // System fields are read-only until the system picker exists, so they are never a button.
+  if (mode === 'edit' || documentState !== 'edit' || isSystemField) {
     return (
       <span data-testid={testId} className={wrapperClassName}>
         {wrapperContent}

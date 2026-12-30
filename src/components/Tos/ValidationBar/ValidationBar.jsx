@@ -16,6 +16,7 @@ import {
 } from '../../../utils/validators';
 import { VALIDATION_FILTER_ERROR, VALIDATION_FILTER_WARN } from '../../../constants';
 import { setValidationVisibility } from '../../../store/reducers/validation';
+import { getAttributeDisplayText } from '../../../utils/attributeHelper';
 import { attributeTypesSelector } from '../../../store/reducers/ui';
 import { selectedTOSSelector } from '../../../store/reducers/tos-toolkit/main';
 
@@ -71,9 +72,7 @@ const ValidationBar = (props) => {
 
     const invalidAttributes = validateRequired ? validateRequired(section, attributeTypes) : [];
     const warnAttributes = validateWarn ? validateWarn(section, attributeTypes) : [];
-    const nameAttribute = section.attributes
-      ? ATTRIBUTE_NAME_FIELDS.find((field) => !!section.attributes[field])
-      : '';
+    const nameAttribute = section.attributes ? ATTRIBUTE_NAME_FIELDS.find((field) => !!section.attributes[field]) : '';
 
     if (invalidAttributes.length || warnAttributes.length || children?.length) {
       return (
@@ -88,7 +87,7 @@ const ValidationBar = (props) => {
               }
             }}
           >
-            {nameAttribute ? section.attributes[nameAttribute] : ''}
+            {nameAttribute ? getAttributeDisplayText(section.attributes[nameAttribute]) : ''}
           </button>
           <div className='missing-attributes'>
             {map(invalidAttributes, (item, key) => (

@@ -4,7 +4,17 @@
     "type": "object",
     "properties": {
       "InformationSystem": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
       },
       "PublicityClass": {
         "enum": ["Julkinen", "Ei-julkinen", "Osittain salassa pidettävä", "Salassa pidettävä"]
@@ -34,12 +44,81 @@
       "SocialSecurityNumber": {
         "enum": ["Ei sisällä henkilötunnusta", "Sisältää henkilötunnuksen"]
       },
-      "StorageLocation": { "type": "string" },
+      "StorageLocation": {
+        "type": "string"
+      },
       "StorageOrder": {
         "enum": ["Säilytetään sähköisesti", "Aakkosjärjestys", "Aikajärjestys"]
       },
       "Subject": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "RegistrationSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "StorageSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "ArchivingSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
       }
     },
     "required": ["SocialSecurityNumber", "RetentionPeriod", "PublicityClass", "RetentionReason", "PersonalData"]
@@ -51,23 +130,129 @@
       "PhaseType": {
         "enum": ["Neuvonta/Ohjaus", "Valmistelu/Käsittely", "Päätöksenteko", "Toimeenpano"]
       },
-      "TypeSpecifier": { "type": "string" },
-      "InformationSystem": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+      "TypeSpecifier": {
+        "type": "string"
       },
-      "AdditionalInformation": { "type": "string" }
+      "InformationSystem": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "AdditionalInformation": {
+        "type": "string"
+      },
+      "RegistrationSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "StorageSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      }
     }
   },
   "action": {
     "$schema": "https://json-schema.org/draft-04/schema",
     "type": "object",
     "properties": {
-      "ActionType": { "type": "string" },
-      "TypeSpecifier": { "type": "string" },
-      "InformationSystem": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+      "ActionType": {
+        "type": "string"
       },
-      "AdditionalInformation": { "type": "string" }
+      "TypeSpecifier": {
+        "type": "string"
+      },
+      "InformationSystem": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "AdditionalInformation": {
+        "type": "string"
+      },
+      "RegistrationSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "StorageSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      }
     }
   },
   "record": {
@@ -77,9 +262,21 @@
       "RecordType": {
         "enum": ["hakemus", "päätös", "sopimus", "lasku", "raportti", "todistus"]
       },
-      "TypeSpecifier": { "type": "string" },
+      "TypeSpecifier": {
+        "type": "string"
+      },
       "InformationSystem": {
-        "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }]
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
       },
       "PublicityClass": {
         "enum": ["Julkinen", "Ei-julkinen", "Osittain salassa pidettävä", "Salassa pidettävä"]
@@ -92,6 +289,63 @@
       },
       "SocialSecurityNumber": {
         "enum": ["Ei sisällä henkilötunnusta", "Sisältää henkilötunnuksen"]
+      },
+      "RegistrationSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "StorageSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
+      },
+      "ArchivingSystem": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "logical_name": {
+              "type": "string"
+            }
+          },
+          "required": ["key", "name", "logical_name"],
+          "additionalProperties": false
+        }
       }
     },
     "required": ["SocialSecurityNumber", "RetentionPeriod", "PublicityClass", "RecordType", "PersonalData"]

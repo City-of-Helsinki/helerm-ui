@@ -1,4 +1,13 @@
-import { validateTOS, validateTOSWarnings } from '../validators';
+import {
+  validateTOS,
+  validateTOSWarnings,
+  validatePhase,
+  validatePhaseWarnings,
+  validateAction,
+  validateActionWarnings,
+  validateRecord,
+  validateRecordWarnings,
+} from '../validators';
 import { attributeRules, validTOS, errorsAndWarningsTOS, createTOS } from '../__mocks__/mockHelpers';
 
 // Single-use test helpers - specific to this test file only
@@ -218,5 +227,47 @@ describe('(TOS validation)', () => {
         expect(warnings.includes('InformationSystem')).toBeTruthy();
       });
     });
+  });
+});
+
+describe('(System field validation)', () => {
+  const levels = ['function', 'phase', 'action', 'record'];
+  const validators = {
+    function: [validateTOS, validateTOSWarnings],
+    phase: [validatePhase, validatePhaseWarnings],
+    action: [validateAction, validateActionWarnings],
+    record: [validateRecord, validateRecordWarnings],
+  };
+  const rules = {
+    TestSystem: {
+      values: [{ value: 'allowed' }],
+      allowedIn: levels,
+      allowValuesOutsideChoicesIn: levels,
+      requiredIf: [],
+      requiredIn: [],
+      isSystemField: true,
+    },
+  };
+  const systems = [
+    { key: 'SYS-1', name: 'Test one', logical_name: 'one' },
+    { key: 'SYS-2', name: 'Test two', logical_name: 'two' },
+  ];
+
+  it.each(levels)('skips the allowed values comparison of a system field on %s without throwing', (level) => {
+    const [validate, validateWarnings] = validators[level];
+
+    [systems, 'plain text', { foo: 'bar' }].forEach((value) => {
+      const obj = { attributes: { TestSystem: value } };
+
+      expect(validate(obj, rules)).toEqual([]);
+      expect(validateWarnings(obj, rules)).toEqual([]);
+    });
+  });
+
+  it('still compares the allowed values when the attribute is not a system field', () => {
+    const obj = { attributes: { TestSystem: 'plain text' } };
+    const plainRules = { TestSystem: { ...rules.TestSystem, isSystemField: false } };
+
+    expect(validateTOSWarnings(obj, plainRules)).toEqual(['TestSystem']);
   });
 });

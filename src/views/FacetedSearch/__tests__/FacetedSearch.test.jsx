@@ -352,4 +352,35 @@ describe('<FacetedSearch />', () => {
       expect(document.querySelectorAll('.faceted-search-suggestion').length).toBe(0);
     });
   });
+
+  it('shows one option per system with its count and selects it by its text', async () => {
+    const systemAttribute = {
+      key: 'RegistrationSystem',
+      name: 'Test system field',
+      type: TYPE_CLASSIFICATION,
+      isSystemField: true,
+      open: true,
+      showAll: false,
+      options: [
+        { value: 'Test System A (sys-a)', ref: 'test system a (sys-a)', hits: ['item1', 'item2'], selected: false },
+        { value: 'logical-only', ref: 'logical-only', hits: ['item2'], selected: false },
+      ],
+    };
+
+    const { user, store } = renderComponent({
+      filteredAttributes: [systemAttribute],
+      metadata: { RegistrationSystem: { name: 'Test system field' } },
+    });
+
+    await user.click(document.querySelector('.faceted-search-facets-item-title'));
+
+    const optionA = screen.getByRole('button', { name: /Test System A \(sys-a\)\s*\(2\)/ });
+    expect(screen.getByRole('button', { name: /logical-only\s*\(1\)/ })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('[object Object]');
+
+    await user.click(optionA);
+
+    expect(optionA).toHaveAttribute('aria-pressed', 'true');
+    expect(store.getActions().some((action) => action.type === 'search/filterItems/pending')).toBe(true);
+  });
 });

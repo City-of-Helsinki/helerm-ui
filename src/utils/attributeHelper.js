@@ -3,6 +3,8 @@
 import { store } from '../init';
 import { validateConditionalRules } from './validators';
 
+export { getAttributeDisplayText, getAttributeValueTexts } from './attributeValue';
+
 /**
  * Attributes should be displayed in the UI as "value name",
  * the name part being optionally defined. As only part of the

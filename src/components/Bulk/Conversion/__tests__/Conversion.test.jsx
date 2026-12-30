@@ -1,5 +1,5 @@
 import { BrowserRouter } from 'react-router-dom';
-import { screen, act } from '@testing-library/react';
+import { screen, act, fireEvent } from '@testing-library/react';
 
 import Conversion from '../Conversion';
 import renderWithProviders from '../../../../utils/renderWithProviders';
@@ -191,6 +191,23 @@ describe('<Conversion />', () => {
 
     // Component should render without errors with multi-value
     expect(screen.getByRole('button', { name: 'Muuta' })).toBeInTheDocument();
+  });
+
+  it('leaves system fields out of the field options but keeps other fields', () => {
+    const testAttributeTypes = {
+      PlainField: { name: 'Plain Field', allowedIn: ['function'] },
+      SystemFieldA: { name: 'System Field A', allowedIn: ['function'], isSystemField: true },
+      SystemFieldB: { name: 'System Field B', allowedIn: ['function'], isSystemField: true },
+    };
+
+    renderComponent({ ...defaultProps, attributeTypes: testAttributeTypes });
+
+    const fieldSelect = screen.getByText('Kenttä').closest('.col-xs-3').querySelector('input');
+    fireEvent.keyDown(fieldSelect, { key: 'ArrowDown' });
+
+    expect(screen.getByText('Plain Field')).toBeInTheDocument();
+    expect(screen.queryByText('System Field A')).not.toBeInTheDocument();
+    expect(screen.queryByText('System Field B')).not.toBeInTheDocument();
   });
 
   it('handles creatable select for attributes that allow custom values', () => {
