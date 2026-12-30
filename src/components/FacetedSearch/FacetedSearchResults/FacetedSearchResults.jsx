@@ -3,10 +3,31 @@ import classnames from 'classnames';
 import DOMPurify from 'dompurify';
 
 import { TYPE_LABELS } from '../../../constants';
+import { getAttributeDisplayText } from '../../../utils/attributeValue';
 
 import './FacetedSearchResults.scss';
 
-const FacetedSearchResults = ({ items, highlightedId, metadata, onSelectItem }) => {
+const renderSystemAttributes = (item, metadata, authenticated) => {
+  if (!authenticated) {
+    return null;
+  }
+  const matchedKeys = new Set((item.matchedAttributes || []).map((attr) => attr.key));
+  return Object.entries(item.attributes || {}).flatMap(([key, rawValue]) => {
+    if (!metadata[key]?.isSystemField || matchedKeys.has(key)) {
+      return [];
+    }
+    const value = getAttributeDisplayText(rawValue);
+    return value
+      ? [
+          <div className='faceted-search-results-item-attribute' key={`${item.id}-${key}`}>
+            {metadata[key].name || key}: {value}
+          </div>,
+        ]
+      : [];
+  });
+};
+
+const FacetedSearchResults = ({ items, highlightedId, metadata, onSelectItem, authenticated = false }) => {
   const validItems = items.filter((item) => item?.id);
 
   return (
@@ -45,6 +66,7 @@ const FacetedSearchResults = ({ items, highlightedId, metadata, onSelectItem }) 
                 }}
               />
             ))}
+            {renderSystemAttributes(item, metadata, authenticated)}
           </div>
           <div className='faceted-search-results-item-link'>
             <i
@@ -65,6 +87,7 @@ FacetedSearchResults.propTypes = {
   items: PropTypes.array.isRequired,
   metadata: PropTypes.object.isRequired,
   onSelectItem: PropTypes.func.isRequired,
+  authenticated: PropTypes.bool,
 };
 
 export default FacetedSearchResults;

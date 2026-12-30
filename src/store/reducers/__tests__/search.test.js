@@ -10,6 +10,7 @@ import searchReducer, {
   requestClassifications,
   receiveClassifications,
   filterItemsThunk,
+  resetSearchSession,
   searchSuggestionsAction,
   toggleAttribute,
   toggleShowAllAttributeOptions,
@@ -560,6 +561,28 @@ describe('Search reducer', () => {
       expect(actions.some((action) => action.type === 'search/classificationsError')).toBe(true);
       expect(result.payload.error).toBe('Network error');
     });
+
+    it('does not let an old classification request clear a new auth session', async () => {
+      let rejectOld;
+      let markStarted;
+      const oldStarted = new Promise((resolve) => { markStarted = resolve; });
+      api.get
+        .mockImplementationOnce(() => {
+          markStarted();
+          return new Promise((resolve, reject) => { rejectOld = reject; });
+        })
+        .mockResolvedValueOnce({ json: async () => ({ next: null, results: [classification[0]] }) });
+      const store = createSearchTestStore();
+      const oldRequest = store.dispatch(fetchClassificationsThunk());
+      await oldStarted;
+
+      store.dispatch(resetSearchSession());
+      await store.dispatch(fetchClassificationsThunk());
+      rejectOld(new Error('aborted old request'));
+      await oldRequest;
+
+      expect(store.getState().search.classifications.map((item) => item.id)).toEqual([classification[0].id]);
+    });
   });
 
   describe('updateAttributeTypesThunk', () => {
@@ -715,14 +738,18 @@ describe('Search reducer', () => {
       });
 
       const selectedFacets = {
-        [TYPE_CLASSIFICATION]: [{ key: 'PublicityClass', hits: [HEALTH_GUIDANCE_ID] }],
+        [TYPE_CLASSIFICATION]: [{ key: 'PublicityClass', value: 'Julkinen', hits: [HEALTH_GUIDANCE_ID] }],
         [TYPE_FUNCTION]: [],
         [TYPE_PHASE]: [],
         [TYPE_ACTION]: [],
         [TYPE_RECORD]: [],
       };
 
-      const result = await store.dispatch(filterItemsThunk(selectedFacets));
+      api.get.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: HEALTH_GUIDANCE_ID, type: 1 }] }),
+      });
+      const result = await store.dispatch(filterItemsThunk({ selectedFacets, authenticated: true, token: 'test-token' }));
 
       expect(result.payload).toBeDefined();
       expect(result.payload.classifications).toContain(HEALTH_GUIDANCE_ID);
@@ -758,11 +785,168 @@ describe('Search reducer', () => {
         [TYPE_RECORD]: [],
       };
 
-      const result = await store.dispatch(filterItemsThunk(selectedFacets));
+      const result = await store.dispatch(filterItemsThunk({ selectedFacets, authenticated: true }));
 
       expect(result.payload).toBeDefined();
       expect(result.payload.classifications).toBeInstanceOf(Array);
       expect(result.payload.classifications.length).toBeGreaterThan(0);
+    });
+
+    it('sends grouped options across levels and maps all paginated server results', async () => {
+      const store = createSearchTestStore({
+        records: [
+          { id: 'aaa-bbb', type: TYPE_RECORD, parents: ['function-id'], attributes: {} },
+          { id: 'ccc-ddd', type: TYPE_RECORD, parents: ['function-id'], attributes: {} },
+          { id: 'unmatched', type: TYPE_RECORD, parents: [], attributes: {} },
+        ],
+      });
+      const selectedFacets = {
+        [TYPE_FUNCTION]: [
+          { key: 'StorageSystem', value: 'Test A (SYS-1)', isSystemField: true, systemKey: 'SYS-1' },
+          { key: 'StorageSystem', value: 'Test B (SYS+2)', isSystemField: true, systemKey: 'SYS+2' },
+        ],
+        [TYPE_RECORD]: [{ key: 'PublicityClass', value: 'Test value' }],
+      };
+      api.get
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ facet_filter_contract: 1, next: '/v1/all-search/?page=3', results: [{ id: 'aaabbb', type: 5 }] }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: 'cccddd', type: 5 }] }),
+        });
+
+      const result = await store.dispatch(filterItemsThunk({ selectedFacets, authenticated: true, token: 'test-token' }));
+
+      expect(result.payload.records).toEqual(['aaa-bbb', 'ccc-ddd']);
+      expect(store.getState().search.items.map((item) => item.id)).toEqual(['aaa-bbb', 'ccc-ddd']);
+      expect(api.get).toHaveBeenCalledTimes(2);
+      const [endpoint, params, options, token] = api.get.mock.calls[0];
+      expect(endpoint).toBe('all-search');
+      expect(token).toBe('test-token');
+      expect(options.signal).toBeInstanceOf(AbortSignal);
+      expect(JSON.parse(decodeURIComponent(params.facet_filters))).toEqual({
+        filters: [
+          { type: 'function', field: 'function_StorageSystem+key', values: ['SYS-1', 'SYS+2'] },
+          { type: 'record', field: 'record_PublicityClass', values: ['Test value'] },
+        ],
+      });
+      expect(api.get.mock.calls[1][1].page).toBe(3);
+    });
+
+    it('does not request system filters when unauthenticated', async () => {
+      const store = createSearchTestStore();
+      const selectedFacets = {
+        [TYPE_FUNCTION]: [{ key: 'StorageSystem', value: 'Test', systemKey: 'SYS-1', isSystemField: true }],
+      };
+
+      await store.dispatch(filterItemsThunk({ selectedFacets, authenticated: false }));
+
+      expect(api.get).not.toHaveBeenCalled();
+    });
+
+    it('reports a system option without a key instead of sending an invalid filter', async () => {
+      const store = createSearchTestStore();
+      await store.dispatch(filterItemsThunk({
+        selectedFacets: { [TYPE_FUNCTION]: [{ key: 'StorageSystem', value: 'Test', isSystemField: true }] },
+        authenticated: true,
+      }));
+
+      expect(store.getState().search.filterError).toContain('järjestelmätunnus');
+      expect(api.get).not.toHaveBeenCalled();
+    });
+
+    it('does not export all functions when the server returns no matches', async () => {
+      const store = createSearchTestStore({
+        functions: [{ id: 'function-id', type: TYPE_FUNCTION, attributes: {} }],
+      });
+      api.get.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ facet_filter_contract: 1, next: null, results: [] }),
+      });
+
+      await store.dispatch(filterItemsThunk({
+        selectedFacets: { [TYPE_FUNCTION]: [{ key: 'PublicityClass', value: 'Test' }] },
+        authenticated: true,
+      }));
+
+      expect(store.getState().search.items).toEqual([]);
+      expect(store.getState().search.exportItems).toEqual([]);
+    });
+
+    it('keeps text matching local when filtering server results', async () => {
+      const store = createSearchTestStore({
+        searchTerm: 'logical-a',
+        filteredAttributes: [
+          createAttribute('StorageSystem', 'Test field', TYPE_FUNCTION, [
+            createAttributeOption('Test system (SYS-1)', 'logical-a', ['match']),
+          ]),
+        ],
+        functions: [
+          { id: 'match', type: TYPE_FUNCTION, attributes: {} },
+          { id: 'other', type: TYPE_FUNCTION, attributes: {} },
+        ],
+      });
+      api.get.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          facet_filter_contract: 1,
+          next: null,
+          results: [{ id: 'match', type: 2 }, { id: 'other', type: 2 }],
+        }),
+      });
+
+      await store.dispatch(filterItemsThunk({
+        selectedFacets: { [TYPE_FUNCTION]: [{ key: 'StorageSystem', isSystemField: true, systemKey: 'SYS-1' }] },
+        authenticated: true,
+      }));
+
+      expect(store.getState().search.items.map((item) => item.id)).toEqual(['match']);
+    });
+
+    it.each([
+      ['missing contract marker', { ok: true, json: async () => ({ next: null, results: [] }) }],
+      ['HTTP failure', { ok: false, status: 500 }],
+    ])('reports %s and does not leave old results or exports visible', async (_, response) => {
+      const store = createSearchTestStore({ items: [{ id: 'old' }], exportItems: [{ id: 'old' }] });
+      api.get.mockResolvedValueOnce(response);
+
+      await store.dispatch(
+        filterItemsThunk({
+          selectedFacets: { [TYPE_FUNCTION]: [{ key: 'PublicityClass', value: 'Test' }] },
+          authenticated: true,
+        }),
+      );
+
+      expect(store.getState().search.filterError).toBeTruthy();
+      expect(store.getState().search.items).toEqual([]);
+      expect(store.getState().search.exportItems).toEqual([]);
+    });
+
+    it('ignores a stale response when a newer selection completes', async () => {
+      const store = createSearchTestStore({
+        functions: [
+          { id: 'old', type: TYPE_FUNCTION, attributes: {} },
+          { id: 'new', type: TYPE_FUNCTION, attributes: {} },
+        ],
+      });
+      let resolveOld;
+      api.get
+        .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: 'new', type: 2 }] }),
+        });
+      const select = (value) => ({ selectedFacets: { [TYPE_FUNCTION]: [{ key: 'PublicityClass', value }] }, authenticated: true });
+
+      const oldRequest = store.dispatch(filterItemsThunk(select('old')));
+      await store.dispatch(filterItemsThunk(select('new')));
+      resolveOld({ ok: true, json: async () => ({ facet_filter_contract: 1, next: null, results: [{ id: 'old', type: 2 }] }) });
+      await oldRequest;
+
+      expect(store.getState().search.items.map((item) => item.id)).toEqual(['new']);
+      expect(store.getState().search.filterError).toBeNull();
     });
   });
 

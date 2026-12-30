@@ -1,5 +1,5 @@
 const getSystemText = ({ key, name, logical_name: logicalName }) =>
-  name && key ? `${name} (${key})` : logicalName || '';
+  name && key ? `${name} (${key})` : name || logicalName || '';
 
 const getSingleText = (value) => {
   if (typeof value === 'string') {

@@ -1,6 +1,7 @@
 /* eslint-disable no-undef */
 import { render } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import * as ExcelJs from 'exceljs';
 
 import { attributeTypes, validTOS } from '../../../utils/__mocks__/mockHelpers';
 import Exporter from '../Exporter';
@@ -77,5 +78,81 @@ describe('<Exporter />', () => {
     await user.click(getByText('Omille välilehdille'));
 
     expect(global.URL.createObjectURL).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Yhdelle välilehdelle', true, true],
+    ['Yhdelle välilehdelle', true, false],
+    ['Omille välilehdille', false, true],
+    ['Omille välilehdille', false, false],
+  ])('exports system fields with %s (single sheet: %s, signed in: %s)', async (option, singleSheet, signedIn) => {
+    vi.clearAllMocks();
+    global.URL.createObjectURL = vi.fn(() => 'https://test.com');
+    global.URL.revokeObjectURL = vi.fn();
+
+    const fullSystems = [
+      { name: 'Test system one', key: 'SYS-0000001', logical_name: 'Test logical one' },
+      { name: 'Test system two', key: 'SYS-0000002', logical_name: 'Test logical two' },
+    ];
+    const publicSystems = [{ logical_name: 'Test logical one' }, { logical_name: 'Test logical two' }];
+    const systems = signedIn ? fullSystems : publicSystems;
+    const exportTypes = {
+      TestSystem: {
+        name: 'Test system field',
+        isSystemField: true,
+        allowedIn: ['function', 'phase', 'action', 'record'],
+      },
+      OtherField: { name: 'Other field', allowedIn: ['function'] },
+    };
+    const exportData = [
+      {
+        code: 'TEST',
+        title: 'Test classification',
+        function_attributes: { TestSystem: systems, OtherField: ['first', 'second'] },
+        phases: [
+          {
+            name: 'Test phase',
+            attributes: { TestSystem: systems },
+            actions: [
+              {
+                name: 'Test action',
+                attributes: { TestSystem: systems },
+                records: [{ name: 'Test record', attributes: { TestSystem: systems } }],
+              },
+            ],
+          },
+          { name: 'Empty phase', attributes: {}, actions: [] },
+        ],
+      },
+    ];
+
+    const { getByText } = render(<Exporter data={exportData} attributeTypes={exportTypes} />);
+    const user = userEvent.setup();
+    await user.click(getByText('Vie hakutulokset Exceliin (1)'));
+    await user.click(getByText(option));
+
+    const workbook = ExcelJs.Workbook.mock.results.at(-1).value;
+    const worksheet = workbook.addWorksheet.mock.results[0].value;
+    const rows = worksheet.addRow.mock.calls.map(([row]) => row);
+    const headers = rows[0];
+    const fullText = 'Test system one (SYS-0000001), Test system two (SYS-0000002)';
+    const publicText = 'Test logical one, Test logical two';
+    const expected = signedIn ? fullText : publicText;
+
+    if (singleSheet) {
+      expect(rows[2][headers.indexOf('function.TestSystem')]).toBe(expected);
+      expect(rows[2][headers.indexOf('phase.TestSystem')]).toBe(expected);
+      expect(rows[2][headers.indexOf('action.TestSystem')]).toBe(expected);
+      expect(rows[2][headers.indexOf('record.TestSystem')]).toBe(expected);
+      expect(rows[2][headers.indexOf('function.OtherField')]).toBe('first, second');
+      expect(rows[3][headers.indexOf('phase.TestSystem')] ?? null).toBeNull();
+    } else {
+      const systemIndex = headers.indexOf('TestSystem');
+      expect(rows.slice(2, 6).map((row) => row[systemIndex])).toEqual([expected, expected, expected, expected]);
+      expect(rows[2][headers.indexOf('OtherField')]).toEqual(['first', 'second']);
+      expect(rows[6][systemIndex] ?? null).toBeNull();
+    }
+
+    expect(rows.flat().some((value) => String(value).includes('[object Object]'))).toBe(false);
   });
 });

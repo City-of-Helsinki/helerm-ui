@@ -8,6 +8,7 @@ import useAuth from '../../../hooks/useAuth';
 import { fetchTOSThunk } from '../../../store/reducers/tos-toolkit';
 import { itemsSelector, setNavigationVisibility } from '../../../store/reducers/navigation';
 import { getStatusLabel, formatDateTime, getNewPath, itemById } from '../../../utils/helpers';
+import { getAttributeDisplayText } from '../../../utils/attributeValue';
 import MetaDataTable from '../../../components/Tos/Print/MetaDataTable';
 import PrintClassification from '../../../components/Tos/Print/PrintClassification';
 import PrintPhase from '../../../components/Tos/Print/PrintPhase';
@@ -35,6 +36,12 @@ const PrintView = () => {
 
   const sortAttributeKeys = (keys) =>
     keys.sort((a, b) => get(attributeTypes, [a, 'index'], Infinity) - get(attributeTypes, [b, 'index'], Infinity));
+
+  const getAttributeRows = (attributes) =>
+    sortAttributeKeys(Object.keys(attributes)).map((key) => [
+      getAttributeName(key),
+      attributeTypes?.[key]?.isSystemField ? getAttributeDisplayText(attributes[key]) : attributes[key],
+    ]);
 
   const addBodyClass = () => {
     if (document.body) {
@@ -114,22 +121,10 @@ const PrintView = () => {
         <header>
           <h2>Käsittelyprosessin tiedot</h2>
         </header>
-        <MetaDataTable
-          rows={[
-            ...sortAttributeKeys(Object.keys(TOS.attributes)).map((key) => [
-              getAttributeName(key),
-              TOS.attributes[key],
-            ]),
-          ]}
-        />
+        <MetaDataTable rows={getAttributeRows(TOS.attributes)} />
       </section>
       {Object.keys(TOS.phases).map((key) => (
-        <PrintPhase
-          key={TOS.phases[key].id}
-          phase={TOS.phases[key]}
-          getAttributeName={getAttributeName}
-          sortAttributeKeys={sortAttributeKeys}
-        />
+        <PrintPhase key={TOS.phases[key].id} phase={TOS.phases[key]} getAttributeRows={getAttributeRows} />
       ))}
     </article>
   );

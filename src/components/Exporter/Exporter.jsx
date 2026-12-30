@@ -5,6 +5,8 @@ import { isEmpty } from 'lodash';
 import * as ExcelJs from 'exceljs';
 import { format as formatDate } from 'date-fns';
 
+import { getAttributeDisplayText } from '../../utils/attributeValue';
+
 const CLASSIFICATION_ATTRIBUTES = [
   { attribute: 'code', name: 'Koodi', type: 'classification' },
   { attribute: 'name', name: 'Nimi', type: 'classification' },
@@ -84,13 +86,15 @@ const getAllAttributes = (item) => {
  * Set data for row
  * @param {object} item
  * @param {array} headers
+ * @param {object} attributeTypes
  * @param {name} name
  */
-const setRowData = (item, headers, name = 'käsittelyprosessi') => {
+const setRowData = (item, headers, attributeTypes, name = 'käsittelyprosessi') => {
   const rowData = [name, `${item.code || ''} ${item.name}`];
   Object.keys(item.attributes || {}).forEach((attrName) => {
     const indexInHeaders = headers.indexOf(attrName);
-    rowData[indexInHeaders] = item.attributes[attrName];
+    const value = item.attributes[attrName];
+    rowData[indexInHeaders] = attributeTypes?.[attrName]?.isSystemField ? getAttributeDisplayText(value) : value;
   });
 
   return rowData;
@@ -136,15 +140,15 @@ const createWorkBook = async (attributeTypes, filename, items) => {
     const rows = [];
 
     // Function-level data
-    rows.push(setRowData(item, headers));
+    rows.push(setRowData(item, headers, attributeTypes));
 
     item.phases.forEach((phase) => {
-      rows.push(setRowData(phase, headers, 'käsittelyvaihe'));
+      rows.push(setRowData(phase, headers, attributeTypes, 'käsittelyvaihe'));
       phase.actions.forEach((action) => {
-        rows.push(setRowData(action, headers, 'toimenpide'));
+        rows.push(setRowData(action, headers, attributeTypes, 'toimenpide'));
         // eslint-disable-next-line sonarjs/no-nested-functions
         action.records.forEach((record) => {
-          rows.push(setRowData(record, headers, 'asiakirja'));
+          rows.push(setRowData(record, headers, attributeTypes, 'asiakirja'));
         });
       });
     });
@@ -170,10 +174,7 @@ const createWorkBook = async (attributeTypes, filename, items) => {
 const getAttributes = (attributeTypes, type) =>
   Object.keys(attributeTypes || {})
     .reduce((acc, attribute) => {
-      if (
-        Object.hasOwn(attributeTypes, attribute) &&
-        attributeTypes[attribute].allowedIn?.includes(type)
-      ) {
+      if (Object.hasOwn(attributeTypes, attribute) && attributeTypes[attribute].allowedIn?.includes(type)) {
         acc.push({
           attribute,
           index: attributeTypes[attribute].index || 100,
@@ -190,14 +191,19 @@ const getAttributes = (attributeTypes, type) =>
  *
  * @param {Array} attributes - The list of attributes to retrieve values for.
  * @param {Object} item - The item object containing attributes.
+ * @param {Object} attributeTypes - The attribute type definitions.
  * @returns {Array} - The values of the specified attributes.
  */
-const getItemAttributes = (attributes, item) => {
+const getItemAttributes = (attributes, item, attributeTypes) => {
   const values = [];
   attributes.forEach((attr) => {
     const value =
       item.attributes && Object.hasOwn(item.attributes, attr.attribute) ? item.attributes[attr.attribute] : null;
-    values.push(Array.isArray(value) ? value.join(', ') : value);
+    if (attributeTypes?.[attr.attribute]?.isSystemField && value != null) {
+      values.push(getAttributeDisplayText(value));
+    } else {
+      values.push(Array.isArray(value) ? value.join(', ') : value);
+    }
   });
   return values;
 };
@@ -256,17 +262,17 @@ const createSingleSheetWorkBook = async (attributeTypes, filename, items) => {
       cols.push(Object.hasOwn(item, attr.attribute) ? item[attr.attribute] : null);
     });
 
-    cols.push(...getItemAttributes(functionAttributes, item));
+    cols.push(...getItemAttributes(functionAttributes, item, attributeTypes));
 
     item.phases.forEach((phase) => {
-      const phaseCols = getItemAttributes(phaseAttributes, phase);
+      const phaseCols = getItemAttributes(phaseAttributes, phase, attributeTypes);
 
       phase.actions.forEach((action) => {
-        const actionCols = getItemAttributes(actionAttributes, action);
+        const actionCols = getItemAttributes(actionAttributes, action, attributeTypes);
 
         // eslint-disable-next-line sonarjs/no-nested-functions
         action.records.forEach((record) => {
-          const recordCols = getItemAttributes(recordAttributes, record);
+          const recordCols = getItemAttributes(recordAttributes, record, attributeTypes);
           const data = [[...cols, ...phaseCols, ...actionCols, ...recordCols]];
 
           workSheet = worksheetAddRows(data, workSheet);

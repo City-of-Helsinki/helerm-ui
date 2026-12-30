@@ -88,17 +88,27 @@ function valueMatchesFilter(strValue, filter) {
  *
  * @param {unknown} obj
  * @param {{ type: string, field: string, value: string }} filter
+ * @param {object} options
  * @returns {boolean}
  */
-function objectMatchesFilter(obj, filter) {
+function objectMatchesFilter(obj, filter, options) {
   if (!obj || typeof obj !== 'object') return false;
 
   for (const [key, val] of Object.entries(obj)) {
+    if (
+      !options.authenticated &&
+      (options.systemFields.has(key) ||
+        (options.skipAttributeValues && (key === 'attributes' || key === 'function_attributes')))
+    ) {
+      continue;
+    }
+
     const fieldMatches = filter.field === '.' || key === filter.field;
     if (fieldMatches && typeof val === 'string' && valueMatchesFilter(val, filter)) {
       return true;
     }
-    if (typeof val === 'object' && val !== null && objectMatchesFilter(val, filter)) {
+    const nestedFilter = key === filter.field && options.systemFields.has(key) ? { ...filter, field: '.' } : filter;
+    if (typeof val === 'object' && val !== null && objectMatchesFilter(val, nestedFilter, options)) {
       return true;
     }
   }
@@ -112,13 +122,19 @@ function objectMatchesFilter(obj, filter) {
  * @param {object} node - The node to test
  * @param {Array<{ type: string, field: string, value: string }>} filters
  * @param {'and'|'or'} [condition='and'] - Logical operator to combine filters
+ * @param {object} [options] - Authentication and system-field metadata
  * @returns {boolean}
  */
-export function matchesFilters(node, filters, condition = 'and') {
+export function matchesFilters(node, filters, condition = 'and', options = {}) {
   if (!filters.length) return true;
+  const searchOptions = {
+    authenticated: options.authenticated ?? true,
+    systemFields: options.systemFields ?? new Set(),
+    skipAttributeValues: options.skipAttributeValues ?? false,
+  };
   return condition === 'or'
-    ? filters.some((f) => objectMatchesFilter(node, f))
-    : filters.every((f) => objectMatchesFilter(node, f));
+    ? filters.some((f) => objectMatchesFilter(node, f, searchOptions))
+    : filters.every((f) => objectMatchesFilter(node, f, searchOptions));
 }
 
 /**

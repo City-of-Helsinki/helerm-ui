@@ -33,4 +33,19 @@ describe('<PreviewItem />', () => {
     expect(screen.getByText('only-logical')).toBeInTheDocument();
     expect(screen.queryByText(/\[object Object\]/)).not.toBeInTheDocument();
   });
+
+  it('renders a result without system fields', () => {
+    render(
+      <MemoryRouter>
+        <PreviewItem
+          item={{ id: 'item-2', type: 'function', name: 'Test function', path: [], attributes: {} }}
+          metadata={{ TestSystem: { name: 'Test system field', isSystemField: true } }}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText('Test function')).toBeInTheDocument();
+    expect(screen.queryByText('Test system field')).not.toBeInTheDocument();
+  });
 });

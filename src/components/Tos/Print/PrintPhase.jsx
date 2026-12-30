@@ -3,25 +3,15 @@ import PropTypes from 'prop-types';
 import MetaDataTable from './MetaDataTable';
 import PrintAction from './PrintAction';
 
-const PrintPhase = ({ phase, getAttributeName, sortAttributeKeys }) => {
-  const metaData = sortAttributeKeys(Object.keys(phase.attributes)).map((key) => [
-    getAttributeName(key),
-    phase.attributes[key],
-  ]);
+const PrintPhase = ({ phase, getAttributeRows }) => {
   return (
     <section>
       <header>
         <h2>{phase.name}</h2>
       </header>
-      <MetaDataTable rows={metaData} />
+      <MetaDataTable rows={getAttributeRows(phase.attributes)} />
       {phase.actions.map((action) => (
-        <PrintAction
-          key={action.id}
-          action={action}
-          phaseName={phase.name}
-          getAttributeName={getAttributeName}
-          sortAttributeKeys={sortAttributeKeys}
-        />
+        <PrintAction key={action.id} action={action} phaseName={phase.name} getAttributeRows={getAttributeRows} />
       ))}
     </section>
   );
@@ -35,9 +25,8 @@ const PhaseShape = PropTypes.shape({
 });
 
 PrintPhase.propTypes = {
-  getAttributeName: PropTypes.func.isRequired,
+  getAttributeRows: PropTypes.func.isRequired,
   phase: PhaseShape,
-  sortAttributeKeys: PropTypes.func.isRequired,
 };
 
 export default PrintPhase;

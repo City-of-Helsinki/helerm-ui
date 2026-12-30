@@ -368,6 +368,7 @@ const Navigation = ({ onLeafMouseClick: customOnLeafMouseClick } = {}) => {
       <InfinityMenu
         addSearchInput={addSearchInput}
         attributeTypes={attributeTypes}
+        authenticated={authenticated}
         isOpen={is_open}
         isSearchChanged={isSearchChanged}
         isSearching={searchInputs.some((input) => input.length > 0)}
